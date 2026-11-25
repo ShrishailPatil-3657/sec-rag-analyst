@@ -26,3 +26,10 @@ def test_rrf_scores():
 def test_rrf_empty():
     assert rrf([]) == []
     assert rrf([[], []]) == []
+
+
+def test_rrf_weights():
+    # chunks 7 and 3 swap places between the lists, so unweighted they tie; the heavier list decides
+    assert rrf([[7, 3], [3, 7]], weights=[2, 1])[0] == 7
+    assert rrf([[7, 3], [3, 7]], weights=[1, 2])[0] == 3
+    assert rrf([[1, 2], [2, 1]], weights=[1, 1]) == rrf([[1, 2], [2, 1]])
