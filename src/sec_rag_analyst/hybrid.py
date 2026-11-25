@@ -44,38 +44,35 @@ def dense_ranking(question: str, vectors: np.ndarray, n: int = CANDIDATES) -> li
     return list(np.argsort(vectors @ question_vector)[::-1][:n])
 
 
-def rrf(rankings: list[list[int]], k: int = RRF_K) -> list[int]:
+def rrf(rankings: list[list[int]], k: int = RRF_K, weights: list[float] | None = None) -> list[int]:
     """Reciprocal Rank Fusion: merge several ranked lists into one.
 
     Every chunk gets 1 / (k + rank) from each list it appears in (rank starts at 1), and the scores are added.
     Return all chunk positions that appear in any list, highest fused score first.
 
-    TODO (yours). Questions to think about first:
-    - What happens to a chunk that is in only one of the lists?
-    - Why does a chunk near the top of both lists beat a chunk that is first in just one?
+    weights: one number per ranking that multiplies that list's contribution (default: all 1, plain RRF).
+    [2, 1] means the first list counts double.
     """
+    if weights is None:
+        weights = [1] * len(rankings)
     scores = {}
-    for ranking in rankings:
+    for ranking, weight in zip(rankings, weights, strict=True):
         for rank, chunk in enumerate(ranking, start=1):
-            scores[chunk] = 1/(k+rank) if chunk not in scores else scores[chunk]+1/(k+rank)
+            scores[chunk] = 1/(k+rank)*weight if chunk not in scores else scores[chunk]+1/(k+rank)*weight
     order = sorted(scores, key=scores.get, reverse=True)
     return order
 
-    # ranks = set(i for i in rankings)
-    # rrfs = {}
-    # for i in ranks:
-    #     rrfs[i] = 1/(k+rankings[0].index(i) if i in rankings[0] else 0) + ([1/(k+rankings[1].index(i) if i in rankings[1] else 0)])
-    # order = sorted(rrfs, key=rrfs.get, reverse=True)
-    # return order
 
-def retrieve(method: str, question: str, chunks: list[dict], vectors: np.ndarray, bm25: BM25Okapi, top_k: int = 5) -> list[dict]:
-    """Top_k chunks for the question using "dense", "bm25" or "hybrid", best first. Each chunk gets a 'rank' field."""
+def retrieve(method: str, question: str, chunks: list[dict], vectors: np.ndarray, bm25: BM25Okapi, top_k: int = 5,
+             weights: list[float] | None = None) -> list[dict]:
+    """Top_k chunks for the question using "dense", "bm25" or "hybrid", best first. Each chunk gets a 'rank' field.
+    weights (hybrid only): [dense_weight, bm25_weight]."""
     if method == "dense":
         order = dense_ranking(question, vectors)
     elif method == "bm25":
         order = bm25_ranking(question, bm25)
     elif method == "hybrid":
-        order = rrf([dense_ranking(question, vectors), bm25_ranking(question, bm25)])
+        order = rrf([dense_ranking(question, vectors), bm25_ranking(question, bm25)], weights=weights)
     else:
         raise ValueError(f"unknown retrieval method: {method}")
     return [{**chunks[i], "rank": r} for r, i in enumerate(order[:top_k], start=1)]
