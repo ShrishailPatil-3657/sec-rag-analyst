@@ -22,7 +22,6 @@ def retrieval_scores(gold: set[int], retrieved: list[int], k: int = 5) -> dict:
     """
     top_k= retrieved[:k]
     found = gold & set(top_k)
-    print(found)
 
     rr = 0.0
     for rank, page in enumerate(top_k, start=1):
