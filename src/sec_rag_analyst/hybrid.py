@@ -13,10 +13,18 @@ CANDIDATES = 50  # how deep each search looks before the lists are fused
 RRF_K = 60  # the usual constant in Reciprocal Rank Fusion
 
 
+TOKENIZER = "lowercase words and numbers, stopwords removed"  # logged in the run config
+STOPWORDS = set(
+    "the a an of to in and or for on at by is are was were be been what which who whom how did does do has have had "
+    "as with from that this these those its it their there between during per into than then if not any all".split()
+)
+
+
 def tokenize(text: str) -> list[str]:
-    """Lowercase words and numbers. 'Purchases of property, plant' -> ['purchases', 'of', 'property', 'plant'].
+    """Lowercase words and numbers, without very common words that match almost every chunk.
+    'Purchases of property, plant' -> ['purchases', 'property', 'plant'].
     A number like 1,577 becomes two tokens ('1' and '577'). Good enough for a first version."""
-    return re.findall(r"[a-z0-9]+", text.lower())
+    return [w for w in re.findall(r"[a-z0-9]+", text.lower()) if w not in STOPWORDS]
 
 
 def build_bm25(chunks: list[dict]) -> BM25Okapi:
