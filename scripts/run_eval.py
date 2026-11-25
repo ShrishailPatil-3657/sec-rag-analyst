@@ -1,6 +1,7 @@
 """Run a question set through the pipeline and save one line per question.
 
-usage: uv run python scripts/run_eval.py quick [--no-llm] [--resume RUN_FILE]
+usage: uv run python scripts/run_eval.py quick [--no-llm] [--retriever dense|bm25|hybrid] [--resume RUN_FILE]
+--retriever picks the search method (default dense, the Phase B baseline).
 --no-llm scores retrieval only (fast); without it each question also gets a local-model answer.
 --resume continues an interrupted run: questions already in RUN_FILE are skipped, new rows are appended.
 """
@@ -11,13 +12,15 @@ import time
 from pathlib import Path
 
 from sec_rag_analyst.generation import MODEL, ask_ollama, build_prompt
+from sec_rag_analyst.hybrid import build_bm25, retrieve
 from sec_rag_analyst.metrics import gold_pages, retrieval_scores, summarize
 from sec_rag_analyst.prep import CHUNK_SIZE, OVERLAP
-from sec_rag_analyst.retrieval import MODEL_NAME, load_index, search
+from sec_rag_analyst.retrieval import MODEL_NAME, load_index
 
 TOP_K = 5
 split_name = sys.argv[1]
 use_llm = "--no-llm" not in sys.argv
+retriever = sys.argv[sys.argv.index("--retriever") + 1] if "--retriever" in sys.argv else "dense"
 resume_path = Path(sys.argv[sys.argv.index("--resume") + 1]) if "--resume" in sys.argv else None
 
 split = json.loads(Path("data/eval/split.json").read_text())
@@ -31,13 +34,14 @@ if resume_path:
     all_scores = [r["scores"] for r in done_rows]
     print(f"resuming {out_path.name}: {len(done_ids)} questions already done")
 else:
-    run_id = time.strftime("%Y%m%d-%H%M%S") + f"-{split_name}"
+    run_id = time.strftime("%Y%m%d-%H%M%S") + f"-{split_name}" + ("" if retriever == "dense" else f"-{retriever}")
     out_path = Path("data/processed/runs") / f"{run_id}.jsonl"
     out_path.parent.mkdir(parents=True, exist_ok=True)
     config = {
         "run_id": run_id,
         "split": split_name,
         "top_k": TOP_K,
+        "retriever": retriever,
         "chunk_size": CHUNK_SIZE,
         "overlap": OVERLAP,
         "embedding_model": MODEL_NAME,
@@ -52,12 +56,15 @@ else:
     done_ids, all_scores = set(), []
     print(f"writing to {out_path}  (to resume after Ctrl+C: add --resume {out_path})", flush=True)
 
+bm25_cache = {}
 todo = [qid for qid in split[split_name] if qid not in done_ids]
 with out_path.open("a") as f:  # append, so rows already saved are never lost
     for n, qid in enumerate(todo, start=1):
         q = questions[qid]
         chunks, vectors = load_index(q["doc_name"])
-        hits = search(q["question"], chunks, vectors, top_k=TOP_K)
+        if q["doc_name"] not in bm25_cache:  # build the keyword index once per filing
+            bm25_cache[q["doc_name"]] = build_bm25(chunks)
+        hits = retrieve(retriever, q["question"], chunks, vectors, bm25_cache[q["doc_name"]], top_k=TOP_K)
         scores = retrieval_scores(gold_pages(q), [h["page_index"] for h in hits], k=TOP_K)
         all_scores.append(scores)
         answer = ask_ollama(build_prompt(q["question"], hits)) if use_llm else None

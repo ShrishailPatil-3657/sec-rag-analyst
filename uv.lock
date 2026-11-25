@@ -1519,6 +1519,7 @@ dependencies = [
     { name = "edgartools" },
     { name = "pypdf" },
     { name = "python-dotenv" },
+    { name = "rank-bm25" },
     { name = "sentence-transformers" },
 ]
 
@@ -1534,6 +1535,7 @@ requires-dist = [
     { name = "edgartools", specifier = ">=5.61.0" },
     { name = "pypdf", specifier = ">=6.21.2" },
     { name = "python-dotenv", specifier = ">=1.2.4" },
+    { name = "rank-bm25", specifier = ">=0.2.2" },
     { name = "sentence-transformers", specifier = ">=6.2.0" },
 ]
 
