@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 
 from sec_rag_analyst.generation import MODEL, ask_ollama, build_prompt
-from sec_rag_analyst.hybrid import build_bm25, retrieve
+from sec_rag_analyst.hybrid import TOKENIZER, build_bm25, retrieve
 from sec_rag_analyst.metrics import gold_pages, retrieval_scores, summarize
 from sec_rag_analyst.prep import CHUNK_SIZE, OVERLAP
 from sec_rag_analyst.retrieval import MODEL_NAME, load_index
@@ -42,6 +42,7 @@ else:
         "split": split_name,
         "top_k": TOP_K,
         "retriever": retriever,
+        "bm25_tokenizer": TOKENIZER,
         "chunk_size": CHUNK_SIZE,
         "overlap": OVERLAP,
         "embedding_model": MODEL_NAME,

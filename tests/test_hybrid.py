@@ -3,7 +3,7 @@ from sec_rag_analyst.hybrid import rrf, tokenize
 
 def test_tokenize():
     assert tokenize("Purchases of property, plant & equipment (1,577)") == [
-        "purchases", "of", "property", "plant", "equipment", "1", "577"]
+        "purchases", "property", "plant", "equipment", "1", "577"]
 
 
 def test_rrf_chunk_in_both_lists_beats_chunk_first_in_only_one():
