@@ -162,14 +162,56 @@ In my own words (fill in):
 
 ### Phase C: Retrieval upgrades (days 6-12)
 
-*In progress.* Done: judge fixes (abstention detection). Search stays **inside the known filing** (the question's `doc_name` is given) so every technique is compared with the Phase B baseline on the same setup.
+*In progress.* Done: judge fixes (abstention detection), BM25 and hybrid search, cross-encoder reranker. Search stays **inside the known filing** (the question's `doc_name` is given) so every technique is compared with the Phase B baseline on the same setup.
 
-Plan, one change at a time, each measured on dev then held-out:
+**Neither hybrid search nor a general-purpose reranker beat the dense baseline.**
 
-1. BM25 and hybrid search (dense + BM25, combined with RRF).
-2. Cross-encoder reranker (wider candidate list, rescored, top 5 kept).
-3. Table-aware chunking and a chunk-size sweep.
-4. **Last step: corpus-wide search.** Stop giving the filing: search all filings, then add metadata filtering (company, year, form type) and document routing. This is the realistic task, and the baseline numbers will drop. It is reported as new rows (baseline corpus-wide, then each fix), not as a change to the in-filing rows above.
+Retrieval only, dev set (100 questions), top 5. Accuracy and faithfulness were not run, and the held-out set has not been used, so these rows are not in the headline table above.
+
+| Technique | Config | Hit@5 | Full recall | MRR |
+| --- | --- | --- | --- | --- |
+| **Dense (baseline)** | bge-small-en-v1.5 | **0.57** | **0.46** | **0.40** |
+| BM25 | plain tokens | 0.24 | 0.23 | 0.17 |
+| BM25 | stopwords removed | 0.32 | 0.30 | 0.23 |
+| Hybrid (RRF) | 1:1, plain tokens | 0.38 | 0.34 | 0.26 |
+| Hybrid (RRF) | 1:1, stopwords removed | 0.53 | 0.44 | 0.37 |
+| Rerank | dense top 30, bge-reranker-base | 0.51 | 0.45 | 0.27 |
+| Rerank | hybrid 3:1 top 30, bge-reranker-base | 0.50 | 0.43 | 0.27 |
+| Rerank merged with dense (RRF) | dense top 30, equal weights | 0.54 | 0.46 | 0.38 |
+
+How deep the gold page sits (share of questions with a gold page in the top N chunks):
+
+| Retriever | top 5 | top 10 | top 20 | top 30 | top 50 |
+| --- | --- | --- | --- | --- | --- |
+| dense | 0.57 | 0.64 | 0.74 | 0.81 | 0.86 |
+| BM25 | 0.32 | 0.41 | 0.59 | 0.62 | 0.71 |
+| hybrid 1:1 | 0.53 | 0.65 | 0.74 | 0.79 | 0.84 |
+| hybrid 2:1 (dense:BM25) | 0.54 | 0.68 | 0.78 | 0.82 | 0.86 |
+| hybrid 3:1 | 0.55 | 0.70 | 0.79 | 0.82 | 0.86 |
+
+**What happened**
+
+- BM25 alone is much weaker than dense. Removing stopwords helped, but did not close the gap.
+- Weighted hybrid (weights 1, 2 and 3 were tried) never beat dense at top 5. It was a few questions ahead at top 10 and 20, and level by top 30.
+- The reranker moved the first correct result lower (MRR 0.40 to 0.27). Against dense, per question, it gained 8 and lost 14. Merging its order with the dense order gained 4 and lost 7.
+- On 100 questions, differences of a few points can be luck. The safe reading is "no gain shown", not "proven worse". The drops for BM25 alone and in reranker MRR are large.
+- Reranking took about 1 second per question; dense, BM25 and hybrid search take a small fraction of that.
+
+**Possible reasons (hypotheses, not tested)**
+
+- BM25 matches exact words only. The filings often word things differently from the questions ("capital expenditure" and "Purchases of property, plant and equipment"), and an acronym such as PPNE may not appear in the filing at all. Long questions also carry many words that match irrelevant chunks.
+- The reranker is a general-purpose model, and many gold pages are financial tables. It may prefer prose about a topic over the table with the number. Checked and ruled out: reversed scores and truncated inputs.
+
+**Decision:** keep dense retrieval. Next is table-aware chunking and a chunk-size sweep, which targets the failures seen in Phase B (tables split apart, numbers separated from their labels).
+
+Remaining plan, one change at a time:
+
+1. Table-aware chunking and a chunk-size sweep.
+2. **Last step: corpus-wide search.** Stop giving the filing: search all filings, then add metadata filtering (company, year, form type) and document routing. This is the realistic task, and the baseline numbers will drop. It is reported as new rows (baseline corpus-wide, then each fix), not as a change to the in-filing rows above.
+
+In my own words (fill in):
+
+- Why hybrid search and reranking did not help here:
 
 ### Phase D: Agent (days 13-19)
 

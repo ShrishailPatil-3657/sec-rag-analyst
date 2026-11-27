@@ -144,6 +144,23 @@ In my own words:
 
 In my own words:
 
+## BM25, hybrid search and RRF
+
+- **BM25** is keyword search: a chunk scores higher when it contains the question's words, rare words counting more. It has no idea that two different words mean the same thing.
+- **Stopwords** ("the", "of", "what") appear almost everywhere. Removing them raised BM25 hit rate from 0.24 to 0.32 on dev.
+- **Reciprocal Rank Fusion (RRF)** merges ranked lists using ranks only: each list gives a chunk 1 / (60 + rank), and the numbers are added. Weights make one list count more.
+- RRF is a way of combining lists. **MRR** (mean reciprocal rank) is a score that measures a result. The names look alike but they are different things.
+- Result here: no hybrid beat dense at top 5. Adding a weak list to a good one does not automatically help.
+
+In my own words:
+
+## Reranker results
+
+- bge-reranker-base on the top 30 dense candidates lowered hit rate from 0.57 to 0.51 and MRR from 0.40 to 0.27. Merging both orders with RRF gave 0.54 and 0.38.
+- A technique that works in papers is a hypothesis for my data until measured. A possible reason (untested): a general-text model judging financial tables.
+
+In my own words:
+
 ## Failure notes: first retrieval baseline
 
 - Baseline (known filing, top 5, dev set of 100): hit rate 0.57, full recall 0.46, MRR 0.40. By type: metrics-generated 0.76, novel-generated 0.56, domain-relevant 0.39.

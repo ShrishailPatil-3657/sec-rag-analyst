@@ -1,9 +1,10 @@
 """Run a question set through the pipeline and save one line per question.
 
-usage: uv run python scripts/run_eval.py quick [--no-llm] [--retriever dense|bm25|hybrid] [--weights 2,1] [--rerank DEPTH] [--resume RUN_FILE]
+usage: uv run python scripts/run_eval.py quick [--no-llm] [--retriever dense|bm25|hybrid] [--weights 2,1] [--rerank DEPTH] [--merge] [--resume RUN_FILE]
 --retriever picks the search method (default dense, the Phase B baseline).
 --weights DENSE,BM25 sets the hybrid fusion weights (default 1,1).
 --rerank DEPTH reranks the top DEPTH candidates (dense or hybrid only) with the cross-encoder and keeps the top 5.
+--merge (with --rerank) fuses the first-stage order with the reranker order instead of using the reranker order alone.
 --no-llm scores retrieval only (fast); without it each question also gets a local-model answer.
 --resume continues an interrupted run: questions already in RUN_FILE are skipped, new rows are appended.
 """
@@ -23,6 +24,7 @@ from sec_rag_analyst.retrieval import MODEL_NAME, load_index
 TOP_K = 5
 split_name = sys.argv[1]
 use_llm = "--no-llm" not in sys.argv
+merge = "--merge" in sys.argv
 retriever = sys.argv[sys.argv.index("--retriever") + 1] if "--retriever" in sys.argv else "dense"
 weights = [float(w) for w in sys.argv[sys.argv.index("--weights") + 1].split(",")] if "--weights" in sys.argv else None
 resume_path = Path(sys.argv[sys.argv.index("--resume") + 1]) if "--resume" in sys.argv else None
@@ -40,7 +42,7 @@ if resume_path:
     all_scores = [r["scores"] for r in done_rows]
     print(f"resuming {out_path.name}: {len(done_ids)} questions already done")
 else:
-    run_id = time.strftime("%Y%m%d-%H%M%S") + f"-{split_name}" + ("" if retriever == "dense" else f"-{retriever}") + ("" if weights is None else "-w" + "-".join(f"{w:g}" for w in weights)) + ("" if rerank_depth is None else f"-rerank{rerank_depth}")
+    run_id = time.strftime("%Y%m%d-%H%M%S") + f"-{split_name}" + ("" if retriever == "dense" else f"-{retriever}") + ("" if weights is None else "-w" + "-".join(f"{w:g}" for w in weights)) + ("" if rerank_depth is None else f"-rerank{rerank_depth}") + ("-merge" if merge else "")
     out_path = Path("data/processed/runs") / f"{run_id}.jsonl"
     out_path.parent.mkdir(parents=True, exist_ok=True)
     config = {
@@ -50,6 +52,7 @@ else:
         "retriever": retriever,
         "fusion_weights": weights,
         "rerank_depth": rerank_depth,
+        "rerank_merge": merge,
         "reranker": RERANKER_NAME if rerank_depth else None,
         "bm25_tokenizer": TOKENIZER,
         "chunk_size": CHUNK_SIZE,
@@ -76,7 +79,7 @@ with out_path.open("a") as f:  # append, so rows already saved are never lost
             bm25_cache[q["doc_name"]] = build_bm25(chunks)
         if rerank_depth:
             hits = retrieve_reranked(retriever, q["question"], chunks, vectors, bm25_cache[q["doc_name"]],
-                                     top_k=TOP_K, depth=rerank_depth, weights=weights)
+                                     top_k=TOP_K, depth=rerank_depth, weights=weights, merge=merge)
         else:
             hits = retrieve(retriever, q["question"], chunks, vectors, bm25_cache[q["doc_name"]], top_k=TOP_K, weights=weights)
         scores = retrieval_scores(gold_pages(q), [h["page_index"] for h in hits], k=TOP_K)

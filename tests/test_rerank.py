@@ -1,4 +1,7 @@
-from sec_rag_analyst.rerank import rerank
+import numpy as np
+
+from sec_rag_analyst import rerank as rerank_module
+from sec_rag_analyst.rerank import rerank, retrieve_reranked
 
 CHUNKS = [{"text": "risk factors"}, {"text": "capital expenditures were 1,577"}, {"text": "exhibit list"}, {"text": "dividends paid"}]
 
@@ -33,3 +36,14 @@ def test_rerank_scores_all_pairs_in_one_call_with_question_and_text():
 
 def test_rerank_respects_top_k():
     assert len(rerank("q", [0, 1, 2, 3], CHUNKS, score_fn=fake_scores, top_k=3)) == 3
+
+
+def test_merge_gives_the_first_stage_order_a_vote(monkeypatch):
+    monkeypatch.setattr(rerank_module, "dense_ranking", lambda question, vectors, n: [0, 2, 1, 3])
+
+    def run(merge):
+        hits = retrieve_reranked("dense", "capex?", CHUNKS, np.zeros((4, 1)), None, top_k=4, score_fn=fake_scores, merge=merge)
+        return [CHUNKS.index({"text": h["text"]}) for h in hits]
+
+    assert run(merge=False) == [1, 3, 0, 2]  # the reranker order alone
+    assert run(merge=True) == [0, 1, 2, 3]  # both orders count; ties keep the first-stage order

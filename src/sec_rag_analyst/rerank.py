@@ -50,14 +50,20 @@ def rerank(question: str, candidates: list[int], chunks: list[dict], score_fn=cr
 
 
 def retrieve_reranked(method: str, question: str, chunks: list[dict], vectors: np.ndarray, bm25: BM25Okapi,
-                      top_k: int = 5, depth: int = DEPTH, weights: list[float] | None = None, score_fn=cross_encoder_scores) -> list[dict]:
+                      top_k: int = 5, depth: int = DEPTH, weights: list[float] | None = None, score_fn=cross_encoder_scores, merge: bool = False) -> list[dict]:
     """Candidates from "dense" or "hybrid" search (`depth` of them), reranked, top_k returned best first.
-    Each returned chunk gets a 'rank' field (1 = best after reranking)."""
+    Each returned chunk gets a 'rank' field (1 = best after reranking).
+    merge=True fuses the first-stage order with the reranker order (RRF, equal weights), so the reranker gets a vote,
+    not the final say."""
     if method == "dense":
         candidates = dense_ranking(question, vectors, n=depth)
     elif method == "hybrid":
         candidates = rrf([dense_ranking(question, vectors), bm25_ranking(question, bm25)], weights=weights)[:depth]
     else:
         raise ValueError(f"cannot rerank candidates from method: {method}")
-    order = rerank(question, candidates, chunks, score_fn=score_fn, top_k=top_k)
+    if merge:
+        reranked = rerank(question, candidates, chunks, score_fn=score_fn, top_k=len(candidates))
+        order = rrf([candidates, reranked])[:top_k]
+    else:
+        order = rerank(question, candidates, chunks, score_fn=score_fn, top_k=top_k)
     return [{**chunks[i], "rank": r} for r, i in enumerate(order, start=1)]
