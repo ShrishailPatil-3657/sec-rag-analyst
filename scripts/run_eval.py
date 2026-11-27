@@ -1,8 +1,9 @@
 """Run a question set through the pipeline and save one line per question.
 
-usage: uv run python scripts/run_eval.py quick [--no-llm] [--retriever dense|bm25|hybrid] [--weights 2,1] [--resume RUN_FILE]
+usage: uv run python scripts/run_eval.py quick [--no-llm] [--retriever dense|bm25|hybrid] [--weights 2,1] [--rerank DEPTH] [--resume RUN_FILE]
 --retriever picks the search method (default dense, the Phase B baseline).
 --weights DENSE,BM25 sets the hybrid fusion weights (default 1,1).
+--rerank DEPTH reranks the top DEPTH candidates (dense or hybrid only) with the cross-encoder and keeps the top 5.
 --no-llm scores retrieval only (fast); without it each question also gets a local-model answer.
 --resume continues an interrupted run: questions already in RUN_FILE are skipped, new rows are appended.
 """
@@ -16,6 +17,7 @@ from sec_rag_analyst.generation import MODEL, ask_ollama, build_prompt
 from sec_rag_analyst.hybrid import TOKENIZER, build_bm25, retrieve
 from sec_rag_analyst.metrics import gold_pages, retrieval_scores, summarize
 from sec_rag_analyst.prep import CHUNK_SIZE, OVERLAP
+from sec_rag_analyst.rerank import RERANKER_NAME, retrieve_reranked
 from sec_rag_analyst.retrieval import MODEL_NAME, load_index
 
 TOP_K = 5
@@ -24,6 +26,8 @@ use_llm = "--no-llm" not in sys.argv
 retriever = sys.argv[sys.argv.index("--retriever") + 1] if "--retriever" in sys.argv else "dense"
 weights = [float(w) for w in sys.argv[sys.argv.index("--weights") + 1].split(",")] if "--weights" in sys.argv else None
 resume_path = Path(sys.argv[sys.argv.index("--resume") + 1]) if "--resume" in sys.argv else None
+
+rerank_depth = int(sys.argv[sys.argv.index("--rerank") + 1]) if "--rerank" in sys.argv else None
 
 split = json.loads(Path("data/eval/split.json").read_text())
 rows = Path("data/financebench/data/financebench_open_source.jsonl").read_text().splitlines()
@@ -36,7 +40,7 @@ if resume_path:
     all_scores = [r["scores"] for r in done_rows]
     print(f"resuming {out_path.name}: {len(done_ids)} questions already done")
 else:
-    run_id = time.strftime("%Y%m%d-%H%M%S") + f"-{split_name}" + ("" if retriever == "dense" else f"-{retriever}") + ("" if weights is None else "-w" + "-".join(f"{w:g}" for w in weights))
+    run_id = time.strftime("%Y%m%d-%H%M%S") + f"-{split_name}" + ("" if retriever == "dense" else f"-{retriever}") + ("" if weights is None else "-w" + "-".join(f"{w:g}" for w in weights)) + ("" if rerank_depth is None else f"-rerank{rerank_depth}")
     out_path = Path("data/processed/runs") / f"{run_id}.jsonl"
     out_path.parent.mkdir(parents=True, exist_ok=True)
     config = {
@@ -45,6 +49,8 @@ else:
         "top_k": TOP_K,
         "retriever": retriever,
         "fusion_weights": weights,
+        "rerank_depth": rerank_depth,
+        "reranker": RERANKER_NAME if rerank_depth else None,
         "bm25_tokenizer": TOKENIZER,
         "chunk_size": CHUNK_SIZE,
         "overlap": OVERLAP,
@@ -68,7 +74,11 @@ with out_path.open("a") as f:  # append, so rows already saved are never lost
         chunks, vectors = load_index(q["doc_name"])
         if q["doc_name"] not in bm25_cache:  # build the keyword index once per filing
             bm25_cache[q["doc_name"]] = build_bm25(chunks)
-        hits = retrieve(retriever, q["question"], chunks, vectors, bm25_cache[q["doc_name"]], top_k=TOP_K, weights=weights)
+        if rerank_depth:
+            hits = retrieve_reranked(retriever, q["question"], chunks, vectors, bm25_cache[q["doc_name"]],
+                                     top_k=TOP_K, depth=rerank_depth, weights=weights)
+        else:
+            hits = retrieve(retriever, q["question"], chunks, vectors, bm25_cache[q["doc_name"]], top_k=TOP_K, weights=weights)
         scores = retrieval_scores(gold_pages(q), [h["page_index"] for h in hits], k=TOP_K)
         all_scores.append(scores)
         answer = ask_ollama(build_prompt(q["question"], hits)) if use_llm else None
