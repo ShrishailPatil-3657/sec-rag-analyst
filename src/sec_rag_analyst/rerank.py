@@ -44,8 +44,8 @@ def rerank(question: str, candidates: list[int], chunks: list[dict], score_fn=cr
     """
     pairs = [(question,chunks[i]["text"]) for i in candidates]
     scores = score_fn(pairs)
-    best = sorted(list(zip(candidates,scores)), key=lambda pair:pair[1], reverse=True)[:top_k]
-    return [candidate for candidate,score in best]
+    best = sorted((zip(candidates,scores)), key=lambda pair:pair[1], reverse=True)[:top_k]
+    return [candidate for candidate,_ in best]
 
 
 
