@@ -21,10 +21,10 @@ def get_model():
     return _model
 
 
-def load_index(doc_name: str):
+def load_index(doc_name: str, directory: Path = PROCESSED_DIR):
     """Return (chunks, vectors) for one filing. Embeddings are saved to disk and reused."""
-    chunks_path = PROCESSED_DIR / f"{doc_name}.chunks.json"
-    vectors_path = PROCESSED_DIR / f"{doc_name}.embeddings.npy"
+    chunks_path = directory / f"{doc_name}.chunks.json"
+    vectors_path = directory / f"{doc_name}.embeddings.npy"
     chunks = json.loads(chunks_path.read_text(encoding="utf-8"))
 
     # reuse saved embeddings only if they are newer than the chunks they were made from
