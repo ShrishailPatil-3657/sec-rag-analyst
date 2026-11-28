@@ -23,14 +23,17 @@ def extract_pages(doc_name: str) -> list[dict]:
     ]
 
 
-def make_chunks(doc_name: str, pages: list[dict]) -> list[dict]:
+def make_chunks(doc_name: str, pages: list[dict], chunk_size: int = CHUNK_SIZE, overlap: int = OVERLAP) -> list[dict]:
     chunks = []
-    step = CHUNK_SIZE - OVERLAP
+    step = chunk_size - overlap
+    # shorter pieces are dropped (a tail already inside the previous chunk); capped so a large overlap
+    # does not also drop short pages, which would change two things at once in a chunk-size sweep
+    min_length = min(overlap, OVERLAP)
     for page in pages:
         text = page["text"]
         for number, start in enumerate(range(0, len(text), step)):
-            piece = text[start : start + CHUNK_SIZE]
-            if len(piece.strip()) < OVERLAP:  # tail already inside the previous chunk
+            piece = text[start : start + chunk_size]
+            if len(piece.strip()) < min_length:
                 continue
             chunks.append(
                 {

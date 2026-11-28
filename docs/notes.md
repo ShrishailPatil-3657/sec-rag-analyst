@@ -161,6 +161,15 @@ In my own words:
 
 In my own words:
 
+## Tokens, the 512 limit, and the chunk size sweep
+
+- A **token** is the piece of text a model reads: a word, part of a word, punctuation, a few digits. English runs about 4 characters per token; number tables use more.
+- `bge-small` reads at most 512 tokens. Longer text is cut off silently: the vector is built from the first part only. The stored chunk text stays whole.
+- Chunking happens first, by characters; each chunk is then embedded on its own. Overlap repeats the end of the previous chunk, so it rescues cut-off text only when the cut part is shorter than the overlap.
+- A **sweep** runs the same test at several settings, changing one thing. Sizes 500 to 2,000 characters gave hit rates 0.52 to 0.57; none beat 1,000.
+
+In my own words:
+
 ## Failure notes: first retrieval baseline
 
 - Baseline (known filing, top 5, dev set of 100): hit rate 0.57, full recall 0.46, MRR 0.40. By type: metrics-generated 0.76, novel-generated 0.56, domain-relevant 0.39.

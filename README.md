@@ -202,11 +202,26 @@ How deep the gold page sits (share of questions with a gold page in the top N ch
 - BM25 matches exact words only. The filings often word things differently from the questions ("capital expenditure" and "Purchases of property, plant and equipment"), and an acronym such as PPNE may not appear in the filing at all. Long questions also carry many words that match irrelevant chunks.
 - The reranker is a general-purpose model, and many gold pages are financial tables. It may prefer prose about a topic over the table with the number. Checked and ruled out: reversed scores and truncated inputs.
 
-**Decision:** keep dense retrieval. Next is table-aware chunking and a chunk-size sweep, which targets the failures seen in Phase B (tables split apart, numbers separated from their labels).
+**Decision:** keep dense retrieval.
+
+**Chunk size sweep** (dense, dev, top 5, retrieval only; overlap kept at 20% of size)
+
+| Size / overlap (characters) | Chunks (64 filings) | Over 512 tokens | Hit@5 | Full recall | MRR |
+| --- | --- | --- | --- | --- | --- |
+| 500 / 100 | 84,075 | 0 | 0.52 | 0.45 | 0.40 |
+| **1,000 / 200 (baseline)** | 43,240 | 11 | **0.57** | 0.46 | **0.40** |
+| 1,500 / 300 | 30,504 | 128 (0.4%) | 0.57 | 0.47 | 0.38 |
+| 2,000 / 400 | 23,947 | 1,092 (4.6%) | 0.56 | 0.45 | 0.38 |
+
+- No size beat the baseline. Against it, per question: 500 gained 5 and lost 10, 1,500 gained 7 and lost 7, 2,000 gained 6 and lost 7.
+- Differences this small on 100 questions can be luck. Only 500 characters looks somewhat worse.
+- The embedding model reads at most 512 tokens and silently ignores the rest. This affects few chunks, up to 4.6% at 2,000 characters.
+- Larger sizes put more text in front of the LLM at the same top 5. Answer accuracy was **not** measured, so the sweep says nothing about it.
+- **Decision:** keep 1,000 / 200. Reproduce with `scripts/chunk_sweep.py`.
 
 Remaining plan, one change at a time:
 
-1. Table-aware chunking and a chunk-size sweep.
+1. Table-aware chunking, compared against 1,000 / 200.
 2. **Last step: corpus-wide search.** Stop giving the filing: search all filings, then add metadata filtering (company, year, form type) and document routing. This is the realistic task, and the baseline numbers will drop. It is reported as new rows (baseline corpus-wide, then each fix), not as a change to the in-filing rows above.
 
 In my own words (fill in):
