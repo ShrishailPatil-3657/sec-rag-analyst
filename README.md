@@ -10,6 +10,26 @@ Filled in one row at a time, one change per row. Numbers are on the 50 held-out 
 | --- | --- | --- | --- | --- | --- |
 | Baseline | fixed 1,000-char chunks, bge-small dense top-5, qwen3:8b | 0.56 | 30% (34% wrong, 36% not found) | 34% | Gold page missed on 38% of questions. Right page but wrong or incomplete answer on 18%: numbers for ratios sit in a different chunk, wrong column or units. |
 
+## How it works
+
+Written after Phase A. It describes the baseline pipeline that every later technique is compared with.
+
+**From PDF to answer**
+
+1. extract_pages.py reads each page of the PDF and saves its text with a page_index (0-based) and a page_number (1-based).
+2. chunk_pages.py cuts each page into chunks of 1,000 characters with 200 characters of overlap, so a sentence cut at the edge still appears whole in the next chunk. Every chunk keeps its page_index and page_number so the answer can cite a page.
+3. When I ask a question, ask.py calls load_index() in retrieval.py. If the chunk vectors are not saved yet, it turns every chunk into a vector with the BGE model and saves them to a file on disk. Otherwise it reuses the saved file. For now the vectors sit in memory as a plain array. Later I will move them to Postgres with pgvector.
+4. The question is turned into a vector with the same model. All vectors are normalized, so a dot product between the question vector and every chunk vector gives the cosine similarity. I keep the 5 chunks with the highest scores.
+5. generation.py builds a prompt: the rules (answer only from the text, cite pages, say "not found" if the answer is missing), then the 5 chunks labelled with their pages, then the question. A local Ollama model (qwen3:8b) writes the answer, and ask.py prints it with the pages it was given.
+
+**Why a table is hard for this pipeline, and when it is not**
+
+A table is hard when its labels get separated from its numbers. This happens when the table is cut between two chunks, or when the PDF text comes out with one value per line, so I can no longer tell which row and column a number belongs to. A chunk that is mostly numbers also scores lower in the search than a chunk of normal sentences, so the right chunk can rank far below the top 5. It also fails when my question uses different words from the row label, for example "capital expenditure" versus "Purchases of property, plant and equipment". A table works well when each row stays together on one line with its label, and the question uses the same words as the table, like the dates in the AMD share repurchase table.
+
+**Why the model answered instead of saying "not found"**
+
+In the 3M questions, the chunks it received looked like they contained the answer. In one, a bare number sat right under the words "capital spending", so the model took it as the answer. The "not found" rule is only an instruction in the prompt. Nothing checks the answer against the text afterwards, and the model cannot know that the right number was in a chunk it never received. When the retrieved text is clearly unrelated, as in the AMD quick ratio question, the model did say "not found". It guesses when the text is close to the topic but not the answer.
+
 ## Phase notes
 
 One section per phase: what I built, what the result was, what failed, what I learned. Concept explanations live in [docs/notes.md](docs/notes.md).
