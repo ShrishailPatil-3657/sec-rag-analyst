@@ -84,19 +84,6 @@ Generation:
 - Count `not found (page ...)` as an abstention.
 - Decide how to grade long-form answers (drivers, explanations), where wording differs from the gold answer.
 
-In my own words (fill in):
-
-- What the pipeline does, from PDF to answer:
-  1. extract_pages.py reads each page of the PDF and saves its text with a page_index (0-based) and a page_number (1-based).
-  2. chunk_pages.py cuts each page into chunks of 1,000 characters with 200 characters of overlap, so a sentence cut at the edge still appears whole in the next chunk. Every chunk keeps its page_index and page_number so the answer can cite a page.
-  3. When I ask a question, ask.py calls load_index() in retrieval.py. If the chunk vectors are not saved yet, it turns every chunk into a vector with the BGE model and saves them to a file on disk. Otherwise it reuses the saved file. For now the vectors sit in memory as a plain array. Later I will move them to Postgres with pgvector.
-  4. The question is turned into a vector with the same model. All vectors are normalized, so a dot product between the question vector and every chunk vector gives the cosine similarity. I keep the 5 chunks with the highest scores.
-  5. generation.py builds a prompt: the rules (answer only from the text, cite pages, say "not found" if the answer is missing), then the 5 chunks labelled with their pages, then the question. A local Ollama model (qwen3:8b) writes the answer, and ask.py prints it with the pages it was given.
-- Why a table is hard for this pipeline, and when it is not:
-  A table is hard when its labels get separated from its numbers. This happens when the table is cut between two chunks, or when the PDF text comes out with one value per line, so I can no longer tell which row and column a number belongs to. A chunk that is mostly numbers also scores lower in the search than a chunk of normal sentences, so the right chunk can rank far below the top 5. It also fails when my question uses different words from the row label, for example "capital expenditure" versus "Purchases of property, plant and equipment". A table works well when each row stays together on one line with its label, and the question uses the same words as the table, like the dates in the AMD share repurchase table.
-- Why the model answered instead of saying "not found":
-  In the 3M questions, the chunks it received looked like they contained the answer. In one, a bare number sat right under the words "capital spending", so the model took it as the answer. The "not found" rule is only an instruction in the prompt. Nothing checks the answer against the text afterwards, and the model cannot know that the right number was in a chunk it never received. When the retrieved text is clearly unrelated, as in the AMD quick ratio question, the model did say "not found". It guesses when the text is close to the topic but not the answer.
-
 ### Phase B: Eval harness (days 4-5)
 
 **What I built**
@@ -146,19 +133,12 @@ When the gold page was retrieved, the answer was correct 47% of the time on dev 
 
 **What I learned**
 
-- Hit rate, accuracy and faithfulness measure different things, and a result needs all three. Retrieval hit is 0.57 but accuracy is 32%, and faithfulness is only 33%.
+- Hit rate, accuracy and faithfulness measure different things, and a result needs all three. Retrieval hit is 0.57 but accuracy is 31%, and faithfulness is only 33%.
 - A held-out set is only honest if it is run once. I did not change anything after seeing it.
 - A judge is a model too and needs its own check against human grades.
 - Page numbers come in four forms (see `docs/notes.md`). Only `page_index` is used for comparison.
 
-**Next:** Phase C (retrieval upgrades), one change at a time, starting with metadata filtering. The judge fixes are done, so the baseline above is the comparison point. The reranker (cross-encoder) targets the "answer chunk ranked last" cases.
-
-In my own words (fill in):
-
-- What the three scores (hit rate, accuracy, faithfulness) each tell me, and why I need all three:
-- Why the held-out set is run only once:
-- What I trust and do not trust about the judge, and why:
-- What the failure types say about where to improve first:
+**Next:** Phase C (retrieval upgrades), one change at a time. The judge fixes are done, so the baseline above is the comparison point.
 
 ### Phase C: Retrieval upgrades (days 6-12)
 
@@ -223,10 +203,6 @@ Remaining plan, one change at a time:
 
 1. Table-aware chunking, compared against 1,000 / 200.
 2. **Last step: corpus-wide search.** Stop giving the filing: search all filings, then add metadata filtering (company, year, form type) and document routing. This is the realistic task, and the baseline numbers will drop. It is reported as new rows (baseline corpus-wide, then each fix), not as a change to the in-filing rows above.
-
-In my own words (fill in):
-
-- Why hybrid search and reranking did not help here:
 
 ### Phase D: Agent (days 13-19)
 
