@@ -1,4 +1,5 @@
 """Build the prompt from retrieved chunks and ask a local model (Ollama) to answer."""
+
 import json
 import urllib.request
 

@@ -1,4 +1,5 @@
 """Load a filing's chunks, embed them once, and find the ones closest to a question."""
+
 import json
 from pathlib import Path
 

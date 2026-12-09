@@ -4,6 +4,7 @@ usage: uv run python scripts/rescore_abstentions.py RUN.judged.jsonl [...]
 The judge's `supported` flag and reasons stay as they were. Only rows whose answer is now an abstention change:
 their verdict becomes not_found, and the old verdict is kept in "verdict_before". Safe to run twice.
 """
+
 import json
 import sys
 from pathlib import Path

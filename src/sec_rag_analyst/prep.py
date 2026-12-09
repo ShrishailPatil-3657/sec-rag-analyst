@@ -1,4 +1,5 @@
 """Turn a FinanceBench PDF into pages and chunks on disk. Skips work that is already done."""
+
 import json
 from pathlib import Path
 

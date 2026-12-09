@@ -2,6 +2,7 @@
 
 usage: uv run python scripts/prep_corpus.py quick     (or dev, or held_out)
 """
+
 import json
 import sys
 import time

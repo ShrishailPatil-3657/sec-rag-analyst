@@ -2,6 +2,7 @@
 
 All rankings here are lists of chunk positions (indexes into the filing's chunk list), best first.
 """
+
 import re
 
 import numpy as np
@@ -15,7 +16,7 @@ RRF_K = 60  # the usual constant in Reciprocal Rank Fusion
 
 TOKENIZER = "lowercase words and numbers, stopwords removed"  # logged in the run config
 STOPWORDS = set(
-    "the a an of to in and or for on at by is are was were be been what which who whom how did does do has have had "
+    "the a an of to in and or for on at by is are was were be been what which who whom how did does do has have had "  # noqa: SIM905 (a word string is easier to edit than a list)
     "as with from that this these those its it their there between during per into than then if not any all".split()
 )
 
@@ -58,13 +59,20 @@ def rrf(rankings: list[list[int]], k: int = RRF_K, weights: list[float] | None =
     scores = {}
     for ranking, weight in zip(rankings, weights, strict=True):
         for rank, chunk in enumerate(ranking, start=1):
-            scores[chunk] = 1/(k+rank)*weight if chunk not in scores else scores[chunk]+1/(k+rank)*weight
+            scores[chunk] = 1 / (k + rank) * weight if chunk not in scores else scores[chunk] + 1 / (k + rank) * weight
     order = sorted(scores, key=scores.get, reverse=True)
     return order
 
 
-def retrieve(method: str, question: str, chunks: list[dict], vectors: np.ndarray, bm25: BM25Okapi, top_k: int = 5,
-             weights: list[float] | None = None) -> list[dict]:
+def retrieve(
+    method: str,
+    question: str,
+    chunks: list[dict],
+    vectors: np.ndarray,
+    bm25: BM25Okapi,
+    top_k: int = 5,
+    weights: list[float] | None = None,
+) -> list[dict]:
     """Top_k chunks for the question using "dense", "bm25" or "hybrid", best first. Each chunk gets a 'rank' field.
     weights (hybrid only): [dense_weight, bm25_weight]."""
     if method == "dense":

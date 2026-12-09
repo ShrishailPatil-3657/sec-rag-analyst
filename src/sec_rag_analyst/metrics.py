@@ -20,7 +20,7 @@ def retrieval_scores(gold: set[int], retrieved: list[int], k: int = 5) -> dict:
       rr        reciprocal rank: 1 / (rank of the first chunk on a gold page), rank starting at 1;
                 0.0 if none of the first k is on a gold page
     """
-    top_k= retrieved[:k]
+    top_k = retrieved[:k]
     found = gold & set(top_k)
 
     rr = 0.0
@@ -30,11 +30,12 @@ def retrieval_scores(gold: set[int], retrieved: list[int], k: int = 5) -> dict:
             break
 
     return {
-    "hit_any": len(found) > 0,
-    "hit_all": found == gold,
-    "fraction": len(found) / len(gold),
-    "rr": rr,
-}
+        "hit_any": len(found) > 0,
+        "hit_all": found == gold,
+        "fraction": len(found) / len(gold),
+        "rr": rr,
+    }
+
 
 def summarize(scores: list[dict]) -> dict:
     """Average over questions: hit_any rate, hit_all rate, mean fraction, and MRR (mean of rr)."""

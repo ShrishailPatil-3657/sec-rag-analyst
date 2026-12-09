@@ -4,6 +4,7 @@ Step 1 (fast, from hybrid.py): a retriever returns the top `depth` candidates, f
 Step 2 (slow, accurate, here): a cross-encoder reads the question together with each candidate and scores it.
 Step 3: the candidates are re-sorted by that score and the top_k go to the LLM.
 """
+
 import numpy as np
 from rank_bm25 import BM25Okapi
 
@@ -30,7 +31,9 @@ def cross_encoder_scores(pairs: list[tuple[str, str]]) -> list[float]:
     return get_reranker().predict(pairs, batch_size=16, show_progress_bar=False).tolist()
 
 
-def rerank(question: str, candidates: list[int], chunks: list[dict], score_fn=cross_encoder_scores, top_k: int = 5) -> list[int]:
+def rerank(
+    question: str, candidates: list[int], chunks: list[dict], score_fn=cross_encoder_scores, top_k: int = 5
+) -> list[int]:
     """Return the top_k chunk positions from `candidates`, best first, ordered by the cross-encoder score.
 
     candidates: chunk positions (indexes into `chunks`), in whatever order the first-stage search gave them
@@ -42,15 +45,24 @@ def rerank(question: str, candidates: list[int], chunks: list[dict], score_fn=cr
     3. Sort the candidates by their score, highest first, and keep top_k.
     Think about: why is it important that scores stay lined up with candidates?
     """
-    pairs = [(question,chunks[i]["text"]) for i in candidates]
+    pairs = [(question, chunks[i]["text"]) for i in candidates]
     scores = score_fn(pairs)
-    best = sorted((zip(candidates,scores)), key=lambda pair:pair[1], reverse=True)[:top_k]
-    return [candidate for candidate,_ in best]
+    best = sorted((zip(candidates, scores)), key=lambda pair: pair[1], reverse=True)[:top_k]
+    return [candidate for candidate, _ in best]
 
 
-
-def retrieve_reranked(method: str, question: str, chunks: list[dict], vectors: np.ndarray, bm25: BM25Okapi,
-                      top_k: int = 5, depth: int = DEPTH, weights: list[float] | None = None, score_fn=cross_encoder_scores, merge: bool = False) -> list[dict]:
+def retrieve_reranked(
+    method: str,
+    question: str,
+    chunks: list[dict],
+    vectors: np.ndarray,
+    bm25: BM25Okapi,
+    top_k: int = 5,
+    depth: int = DEPTH,
+    weights: list[float] | None = None,
+    score_fn=cross_encoder_scores,
+    merge: bool = False,
+) -> list[dict]:
     """Candidates from "dense" or "hybrid" search (`depth` of them), reranked, top_k returned best first.
     Each returned chunk gets a 'rank' field (1 = best after reranking).
     merge=True fuses the first-stage order with the reranker order (RRF, equal weights), so the reranker gets a vote,

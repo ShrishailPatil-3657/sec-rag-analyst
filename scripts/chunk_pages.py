@@ -3,6 +3,7 @@
 usage: uv run python scripts/chunk_pages.py [DOC_NAME]
 The logic lives in src/sec_rag_analyst/prep.py; this script is a thin wrapper around it.
 """
+
 import json
 import sys
 

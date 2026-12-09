@@ -3,6 +3,7 @@
 usage: uv run python scripts/peek_pdf.py DOC_NAME PAGE_NUMBER [PAGE_NUMBER ...] [--chars N]
 Page numbers start at 1, like a PDF viewer.
 """
+
 import sys
 from pathlib import Path
 

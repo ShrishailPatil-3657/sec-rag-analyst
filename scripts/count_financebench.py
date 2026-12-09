@@ -1,11 +1,12 @@
 """Count what is in FinanceBench: companies, filing types, question types, and PDFs."""
+
 import json
 from collections import Counter
 from pathlib import Path
 
 root = Path("data/financebench")
-questions = [json.loads(l) for l in open(root / "data/financebench_open_source.jsonl")]
-docs = [json.loads(l) for l in open(root / "data/financebench_document_information.jsonl")]
+questions = [json.loads(line) for line in (root / "data/financebench_open_source.jsonl").read_text().splitlines()]
+docs = [json.loads(line) for line in (root / "data/financebench_document_information.jsonl").read_text().splitlines()]
 pdfs = {p.stem for p in (root / "pdfs").glob("*.pdf")}
 
 print(f"questions: {len(questions)}   documents (metadata): {len(docs)}   PDFs on disk: {len(pdfs)}")

@@ -3,7 +3,12 @@ import numpy as np
 from sec_rag_analyst import rerank as rerank_module
 from sec_rag_analyst.rerank import rerank, retrieve_reranked
 
-CHUNKS = [{"text": "risk factors"}, {"text": "capital expenditures were 1,577"}, {"text": "exhibit list"}, {"text": "dividends paid"}]
+CHUNKS = [
+    {"text": "risk factors"},
+    {"text": "capital expenditures were 1,577"},
+    {"text": "exhibit list"},
+    {"text": "dividends paid"},
+]
 
 
 def fake_scores(pairs):
@@ -42,7 +47,9 @@ def test_merge_gives_the_first_stage_order_a_vote(monkeypatch):
     monkeypatch.setattr(rerank_module, "dense_ranking", lambda question, vectors, n: [0, 2, 1, 3])
 
     def run(merge):
-        hits = retrieve_reranked("dense", "capex?", CHUNKS, np.zeros((4, 1)), None, top_k=4, score_fn=fake_scores, merge=merge)
+        hits = retrieve_reranked(
+            "dense", "capex?", CHUNKS, np.zeros((4, 1)), None, top_k=4, score_fn=fake_scores, merge=merge
+        )
         return [CHUNKS.index({"text": h["text"]}) for h in hits]
 
     assert run(merge=False) == [1, 3, 0, 2]  # the reranker order alone

@@ -5,6 +5,7 @@ Writes <RUN_FILE without .jsonl>.judged.jsonl next to it (the original rows plus
 The run file must have been made with the LLM on (answers) and saved chunks (run_eval.py does this).
 Resumable: if the .judged.jsonl file already exists, questions already judged there are skipped.
 """
+
 import json
 import sys
 from collections import Counter
@@ -16,7 +17,10 @@ from sec_rag_analyst.metrics import summarize
 run_file = Path(sys.argv[1])
 lines = [json.loads(line) for line in run_file.read_text().splitlines()]
 config, rows = lines[0]["config"], lines[1:]
-questions = {q["financebench_id"]: q for q in map(json.loads, open("data/financebench/data/financebench_open_source.jsonl"))}
+questions = {
+    q["financebench_id"]: q
+    for q in map(json.loads, Path("data/financebench/data/financebench_open_source.jsonl").read_text().splitlines())
+}
 
 out = run_file.with_suffix("").with_suffix(".judged.jsonl")
 judged = []  # rows that already have a verdict

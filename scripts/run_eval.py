@@ -8,6 +8,7 @@ usage: uv run python scripts/run_eval.py quick [--no-llm] [--retriever dense|bm2
 --no-llm scores retrieval only (fast); without it each question also gets a local-model answer.
 --resume continues an interrupted run: questions already in RUN_FILE are skipped, new rows are appended.
 """
+
 import json
 import subprocess
 import sys
@@ -42,7 +43,14 @@ if resume_path:
     all_scores = [r["scores"] for r in done_rows]
     print(f"resuming {out_path.name}: {len(done_ids)} questions already done")
 else:
-    run_id = time.strftime("%Y%m%d-%H%M%S") + f"-{split_name}" + ("" if retriever == "dense" else f"-{retriever}") + ("" if weights is None else "-w" + "-".join(f"{w:g}" for w in weights)) + ("" if rerank_depth is None else f"-rerank{rerank_depth}") + ("-merge" if merge else "")
+    run_id = (
+        time.strftime("%Y%m%d-%H%M%S")
+        + f"-{split_name}"
+        + ("" if retriever == "dense" else f"-{retriever}")
+        + ("" if weights is None else "-w" + "-".join(f"{w:g}" for w in weights))
+        + ("" if rerank_depth is None else f"-rerank{rerank_depth}")
+        + ("-merge" if merge else "")
+    )
     out_path = Path("data/processed/runs") / f"{run_id}.jsonl"
     out_path.parent.mkdir(parents=True, exist_ok=True)
     config = {
@@ -62,7 +70,7 @@ else:
         # set on the Ollama server (not here); update this if you start `ollama serve` differently
         "ollama_settings": {"flash_attention": True, "kv_cache_type": "q8_0", "num_ctx": 4096, "keep_alive": "5m"},
         "git_commit": subprocess.run(
-            ["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True
+            ["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True, check=False
         ).stdout.strip(),
     }
     out_path.write_text(json.dumps({"config": config}) + "\n")
@@ -78,10 +86,21 @@ with out_path.open("a") as f:  # append, so rows already saved are never lost
         if q["doc_name"] not in bm25_cache:  # build the keyword index once per filing
             bm25_cache[q["doc_name"]] = build_bm25(chunks)
         if rerank_depth:
-            hits = retrieve_reranked(retriever, q["question"], chunks, vectors, bm25_cache[q["doc_name"]],
-                                     top_k=TOP_K, depth=rerank_depth, weights=weights, merge=merge)
+            hits = retrieve_reranked(
+                retriever,
+                q["question"],
+                chunks,
+                vectors,
+                bm25_cache[q["doc_name"]],
+                top_k=TOP_K,
+                depth=rerank_depth,
+                weights=weights,
+                merge=merge,
+            )
         else:
-            hits = retrieve(retriever, q["question"], chunks, vectors, bm25_cache[q["doc_name"]], top_k=TOP_K, weights=weights)
+            hits = retrieve(
+                retriever, q["question"], chunks, vectors, bm25_cache[q["doc_name"]], top_k=TOP_K, weights=weights
+            )
         scores = retrieval_scores(gold_pages(q), [h["page_index"] for h in hits], k=TOP_K)
         all_scores.append(scores)
         answer = ask_ollama(build_prompt(q["question"], hits)) if use_llm else None

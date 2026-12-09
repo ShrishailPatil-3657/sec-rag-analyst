@@ -2,6 +2,7 @@
 
 usage: uv run python scripts/search_chunks.py "your question here" [DOC_NAME]
 """
+
 import sys
 
 from sec_rag_analyst.retrieval import load_index, search

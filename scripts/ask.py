@@ -4,6 +4,7 @@ usage: uv run python scripts/ask.py "your question here" [DOC_NAME] [--chunks]
 
 --chunks also prints the text of every chunk the model was given.
 """
+
 import sys
 
 from sec_rag_analyst.generation import ask_ollama, build_prompt

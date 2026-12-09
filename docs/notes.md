@@ -36,8 +36,8 @@ In my own words:
 An **index** is where chunks and embeddings are stored so they can be searched. **In-memory** means a plain Python list/array in RAM:
 
 ```python
-scores = embeddings @ question_embedding   # compare the question to every chunk
-top5 = scores.argsort()[-5:]               # keep the 5 best
+scores = embeddings @ question_embedding  # compare the question to every chunk
+top5 = scores.argsort()[-5:]  # keep the 5 best
 ```
 
 Fine for a few filings: search takes milliseconds. It doesn't scale to hundreds of filings and can't pre-filter. A **vector database** (Postgres + pgvector, in Phase E) stores the same embeddings but filters by metadata and searches fast. We start in memory so retrieval is visible, not hidden by a database.

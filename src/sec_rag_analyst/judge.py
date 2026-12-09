@@ -1,4 +1,5 @@
 """LLM judge: grade one answer for correctness, and for whether the retrieved pages support it."""
+
 import json
 import re
 import urllib.request
@@ -56,8 +57,13 @@ def parse_judgement(text: str) -> dict:
             supported = supported.strip().lower() in ("true", "yes")
         if verdict not in VERDICTS or not isinstance(supported, bool):
             raise ValueError("unexpected values")
-        return {"verdict": verdict, "supported": supported, "reason": str(data.get("reason", "")), "evidence": str(data.get("evidence", ""))}
-    except (json.JSONDecodeError, KeyError, ValueError, TypeError):
+        return {
+            "verdict": verdict,
+            "supported": supported,
+            "reason": str(data.get("reason", "")),
+            "evidence": str(data.get("evidence", "")),
+        }
+    except json.JSONDecodeError, KeyError, ValueError, TypeError:
         return {"verdict": "error", "supported": None, "reason": text[:200]}
 
 

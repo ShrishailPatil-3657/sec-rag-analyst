@@ -6,6 +6,7 @@ data/processed/chunks_SIZE_OVERLAP/ (reused if already there). Also reports how 
 embedding model's 512-token limit, because the model silently ignores the rest.
 Results per question go to data/processed/runs/sweep-SIZE-OVERLAP-dev.jsonl.
 """
+
 import json
 import sys
 from pathlib import Path
@@ -48,10 +49,14 @@ for setting in sys.argv[1:]:
             chunks, vectors = index[q["doc_name"]]
             hits = search(q["question"], chunks, vectors, top_k=5)
             scores.append(retrieval_scores(gold_pages(q), [h["page_index"] for h in hits], k=5))
-            f.write(json.dumps({"id": qid, "retrieved_pages": [h["page_index"] for h in hits], "scores": scores[-1]}) + "\n")
+            f.write(
+                json.dumps({"id": qid, "retrieved_pages": [h["page_index"] for h in hits], "scores": scores[-1]}) + "\n"
+            )
     s = summarize(scores)
-    line = (f"RESULT size={size} overlap={overlap} chunks={total} over_512_tokens={too_long} ({too_long / total:.1%}) "
-            f"hit={s['hit_rate']:.2f} full_recall={s['full_recall']:.2f} mrr={s['mrr']:.2f}")
+    line = (
+        f"RESULT size={size} overlap={overlap} chunks={total} over_512_tokens={too_long} ({too_long / total:.1%}) "
+        f"hit={s['hit_rate']:.2f} full_recall={s['full_recall']:.2f} mrr={s['mrr']:.2f}"
+    )
     summary.append(line)
     print(line, flush=True)
 
