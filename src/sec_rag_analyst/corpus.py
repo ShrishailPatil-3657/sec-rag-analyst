@@ -1,0 +1,94 @@
+"""Corpus-wide search: one index over many filings, with an optional metadata filter (company, year).
+
+In-filing search (the earlier phases) was told which filing to search. Here the system has to find the filing
+itself, which is the realistic task. A metadata filter guesses the company and year from the question and
+searches only the matching filings.
+"""
+
+import json
+import re
+from pathlib import Path
+
+import numpy as np
+
+from sec_rag_analyst.retrieval import PROCESSED_DIR, QUERY_PREFIX, get_model, load_index
+
+DOC_INFO = Path("data/financebench/data/financebench_document_information.jsonl")
+
+# Other names a question may use for a company. Found by reading the dev questions the plain name missed.
+ALIASES = {
+    "Johnson & Johnson": ["jnj", "j&j"],
+    "Coca-Cola": ["coca cola"],
+    "JPMorgan": ["jpm"],
+    "MGM Resorts": ["mgm"],
+    "AES Corporation": ["aes"],
+}
+
+
+def load_filings(doc_names: list[str]) -> list[dict]:
+    """Metadata for each filing: doc_name, company, doc_period (year), doc_type."""
+    info = {d["doc_name"]: d for d in map(json.loads, DOC_INFO.read_text().splitlines())}
+    return [{k: info[name][k] for k in ("doc_name", "company", "doc_period", "doc_type")} for name in doc_names]
+
+
+def pick_filings(question: str, filings: list[dict], use_year: bool = True) -> list[str]:
+    """Return the doc_names worth searching for this question (tests/test_corpus.py checks each rule).
+
+    1. Company: keep the filings whose company name, or one of its ALIASES, appears in the question as a whole
+       word, ignoring upper/lower case. If no company is found, keep every filing (no company filter).
+    2. Year (only if use_year): find every year 2000-2099 written in the question, plus short fiscal years
+       written after "FY" ("FY22" -> 2022; a bare "22" is not a year). Keep the filings from step 1 whose
+       doc_period equals the LATEST mentioned year that has a filing ("as of 2021 ... in 2024" uses 2021
+       when there is no 2024 filing). If no mentioned year has a filing, return the step 1 result.
+    Return doc_names in the same order as `filings`.
+    """
+    # TODO(you): write the two steps.
+    # Hints:
+    #   - Names to look for, for one filing f:  [f["company"]] + ALIASES.get(f["company"], [])
+    #   - Whole-word, case-insensitive match:   re.search(rf"\b{re.escape(name)}\b", question, re.IGNORECASE)
+    #     \b is a word boundary, so "aes" does not match inside "sales". re.escape keeps "&" and "." literal.
+    #   - Years:  re.findall(r"(?<!\d)20\d\d(?!\d)", question) gives strings like ["2018", "2017"]; int() them,
+    #     take max. Not \b here: in "FY2018" there is no word boundary between "Y" and "2", so \b would miss it.
+    #     (?<!\d) means "no digit just before", (?!\d) means "no digit just after".
+    # Step 1: company
+    by_company = []
+    for f in filings:
+        names = [f["company"]] + ALIASES.get(f["company"], [])
+        for name in names:
+            if re.search(rf"\b{re.escape(name)}\b", question, re.IGNORECASE):
+                by_company.append(f)
+                break  # one matching name is enough for this filing
+    if not by_company:
+        by_company = filings  # no company found: no company filter
+
+    # Step 2: year
+    full = [int(y) for y in re.findall(r"(?<!\d)20\d\d(?!\d)", question)]  # "2022", "FY2022"
+    short = [2000 + int(y) for y in re.findall(r"FY\s?(\d\d)(?!\d)", question, re.IGNORECASE)]  # "FY22", "fy 22"
+    years = full + short
+    if use_year:
+        for year in sorted(set(years), reverse=True):  # latest year first; skip years with no filing
+            by_year = [f for f in by_company if f["doc_period"] == year]
+            if by_year:
+                return [f["doc_name"] for f in by_year]
+
+    return [f["doc_name"] for f in by_company]
+
+
+def load_corpus(doc_names: list[str], directory: Path = PROCESSED_DIR):
+    """Stack every filing's chunks and vectors into one index. Each chunk keeps its doc_name."""
+    chunks, vectors = [], []
+    for name in doc_names:
+        c, v = load_index(name, directory)
+        chunks += c
+        vectors.append(v)
+    return chunks, np.vstack(vectors)
+
+
+def search_corpus(question: str, chunks: list[dict], vectors: np.ndarray, allowed: set[str] | None = None, top_k=5):
+    """Top_k chunks over the whole corpus, or only over the filings in `allowed`."""
+    scores = vectors @ get_model().encode(QUERY_PREFIX + question, normalize_embeddings=True)
+    if allowed is not None:
+        keep = np.array([c["doc_name"] in allowed for c in chunks])
+        scores = np.where(keep, scores, -np.inf)  # filtered-out chunks can never rank
+    best = np.argsort(-scores)[:top_k]
+    return [chunks[i] | {"score": float(scores[i])} for i in best if np.isfinite(scores[i])]
