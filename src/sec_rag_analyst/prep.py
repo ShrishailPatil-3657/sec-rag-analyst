@@ -1,8 +1,10 @@
 """Turn a FinanceBench PDF into pages and chunks on disk. Skips work that is already done."""
 
 import json
+import re
 from pathlib import Path
 
+import pymupdf
 from pypdf import PdfReader
 
 PDF_DIR = Path("data/financebench/pdfs")
@@ -21,6 +23,48 @@ def extract_pages(doc_name: str) -> list[dict]:
             "text": page.extract_text() or "",
         }
         for index, page in enumerate(reader.pages)
+    ]
+
+
+def clean_layout_text(text: str) -> str:
+    """Tidy one page of PyMuPDF layout text so table rows read "label | value | value".
+
+    Rules (tests/test_prep.py checks each one):
+      1. "$" followed by spaces is glued to its number: "$     5,363" -> "$5,363"
+      2. spaces at the start and end of each line are removed
+      3. lines that are empty after that are dropped
+      4. inside a line, a run of 2 or more spaces (a column gap) becomes " | "; single spaces stay
+    """
+    # TODO(you): loop over text.splitlines(), apply the rules to each line, join the kept lines with "\n".
+    # Hint: the `re` module does rules 1 and 4 in one call each. re.sub(pattern, replacement, line)
+    #   r"\$\s+" matches "$" plus the spaces after it;  r" {2,}" matches 2 or more spaces in a row.
+    #   Order matters: do rule 1 before rule 4, or the gap after "$" turns into " | " first.
+    kept = []
+    for line in text.splitlines():
+        line = re.sub(r"\$\s+", "$", line)
+        line = line.strip()
+        if not line:
+            continue
+        line = re.sub(r" {2,}", " | ", line)
+        kept.append(line)
+    return "\n".join(kept)
+
+
+def extract_pages_layout(doc_name: str) -> list[dict]:
+    """Like extract_pages, but read with PyMuPDF in layout mode, then cleaned with clean_layout_text."""
+    # TODO(you): open the PDF with pymupdf.open(PDF_DIR / f"{doc_name}.pdf"), loop over its pages with
+    # enumerate, and build the same dict as extract_pages (doc_name, page_index, page_number, text).
+    # Hint: page.get_text(sort=True) gives the layout text ("sort" keeps reading order top-to-bottom,
+    #   left-to-right, so a row's label and its numbers end up on one line).
+    doc = pymupdf.open(PDF_DIR / f"{doc_name}.pdf")
+    return [
+        {
+            "doc_name": doc_name,
+            "page_index": index,  # 0-based, same as FinanceBench evidence_page_num
+            "page_number": index + 1,  # 1-based, same as the PDF viewer
+            "text": clean_layout_text(page.get_text(sort=True)),
+        }
+        for index, page in enumerate(doc)
     ]
 
 
