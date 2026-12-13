@@ -31,7 +31,9 @@ def load_filings(doc_names: list[str]) -> list[dict]:
     return [{k: info[name][k] for k in ("doc_name", "company", "doc_period", "doc_type")} for name in doc_names]
 
 
-def pick_filings(question: str, filings: list[dict], use_year: bool = True) -> list[str]:
+def pick_filings(
+    question: str, filings: list[dict], use_year: bool = True, latest_if_no_year: bool = False
+) -> list[str]:
     """Return the doc_names worth searching for this question (tests/test_corpus.py checks each rule).
 
     1. Company: keep the filings whose company name, or one of its ALIASES, appears in the question as a whole
@@ -40,6 +42,9 @@ def pick_filings(question: str, filings: list[dict], use_year: bool = True) -> l
        written after "FY" ("FY22" -> 2022; a bare "22" is not a year). Keep the filings from step 1 whose
        doc_period equals the LATEST mentioned year that has a filing ("as of 2021 ... in 2024" uses 2021
        when there is no 2024 filing). If no mentioned year has a filing, return the step 1 result.
+    3. Latest default (only if latest_if_no_year): if a company was found and the question names NO year,
+       keep only that company's filings from its latest doc_period ("what is 3M's dividend trend?" searches
+       3M's newest filing). A year that is named but has no filing is not replaced by the latest one.
     Return doc_names in the same order as `filings`.
     """
     # TODO(you): write the two steps.
@@ -58,6 +63,7 @@ def pick_filings(question: str, filings: list[dict], use_year: bool = True) -> l
             if re.search(rf"\b{re.escape(name)}\b", question, re.IGNORECASE):
                 by_company.append(f)
                 break  # one matching name is enough for this filing
+    company_found = bool(by_company)
     if not by_company:
         by_company = filings  # no company found: no company filter
 
@@ -70,6 +76,11 @@ def pick_filings(question: str, filings: list[dict], use_year: bool = True) -> l
             by_year = [f for f in by_company if f["doc_period"] == year]
             if by_year:
                 return [f["doc_name"] for f in by_year]
+
+    # Step 3: no year named -> assume the user means the company's latest filing
+    if latest_if_no_year and company_found and not years:
+        latest = max(f["doc_period"] for f in by_company)
+        return [f["doc_name"] for f in by_company if f["doc_period"] == latest]
 
     return [f["doc_name"] for f in by_company]
 

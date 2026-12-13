@@ -72,3 +72,23 @@ def test_short_and_full_years_mix():
 
 def test_no_company_and_no_year_keeps_everything():
     assert pick_filings("What does the company do?", FILINGS) == ALL
+
+
+def test_no_year_defaults_to_the_latest_filing_when_asked():
+    q = "Does 3M maintain a stable trend of dividend distribution?"
+    assert pick_filings(q, FILINGS, latest_if_no_year=True) == ["3M_2022_10K"]
+    assert pick_filings(q, FILINGS) == ["3M_2018_10K", "3M_2022_10K"]  # off by default
+
+
+def test_latest_default_needs_a_company():
+    # without a company, "latest" would mean every company's newest filing: keep everything instead
+    assert pick_filings("What does the company do?", FILINGS, latest_if_no_year=True) == ALL
+
+
+def test_latest_default_does_not_override_a_mentioned_year():
+    assert pick_filings("What was 3M's revenue in 2018?", FILINGS, latest_if_no_year=True) == ["3M_2018_10K"]
+    # a year with no filing is still a stated year: don't silently swap in the latest one
+    assert pick_filings("What was 3M's revenue in 2015?", FILINGS, latest_if_no_year=True) == [
+        "3M_2018_10K",
+        "3M_2022_10K",
+    ]

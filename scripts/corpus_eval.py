@@ -8,6 +8,7 @@ filing AND on a gold page. Rows:
   corpus        search all 84 filings, no filter
   company       search the filings of the company named in the question
   company_year  ... and from the latest year named in the question
+  latest_default  ... and, when no year is named, only the company's latest filing
 Per-question results go to data/processed/runs/corpus-<row>-<split>.jsonl.
 """
 
@@ -33,6 +34,7 @@ ROWS = {
     "corpus": lambda q: None,
     "company": lambda q: set(pick_filings(q["question"], filings, use_year=False)),
     "company_year": lambda q: set(pick_filings(q["question"], filings)),
+    "latest_default": lambda q: set(pick_filings(q["question"], filings, latest_if_no_year=True)),
 }
 
 results, per_question = [], {}
@@ -55,14 +57,14 @@ for row, allowed_for in ROWS.items():
     per_question[row] = {qid: s["hit_any"] for qid, s in zip(split, scores, strict=True)}
     s, n = summarize(scores), len(split)
     results.append(
-        f"{row:13s} hit={s['hit_rate']:.2f} full_recall={s['full_recall']:.2f} mrr={s['mrr']:.2f} "
+        f"{row:14s} hit={s['hit_rate']:.2f} full_recall={s['full_recall']:.2f} mrr={s['mrr']:.2f} "
         f"right_filing_in_top5={right_filing / n:.2f} filter_kept_gold={kept_gold / n:.2f} "
         f"median_filings_searched={sorted(searched)[n // 2]}"
     )
     print("RESULT", results[-1], flush=True)
 
 base = per_question["in_filing"]
-for row in ("corpus", "company", "company_year"):
+for row in ("corpus", "company", "company_year", "latest_default"):
     gained = sum(per_question[row][q] and not base[q] for q in split)
     lost = sum(base[q] and not per_question[row][q] for q in split)
     print(f"{row} vs in_filing: gained {gained}, lost {lost}")

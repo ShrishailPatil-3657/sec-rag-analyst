@@ -106,3 +106,33 @@ Same setup, held-out split (50 questions, never used for tuning; one question = 
 - **New failure:** on held-out the filter threw away the right filing once (kept gold 0.98). On dev this never
   happened, so dev hid this failure type.
 - Held-out failures were not opened, to keep the split clean for later comparisons.
+
+## 2026-12-12 · Fix 3 (option C): no year named → company's latest filing
+
+**Change:** new switch `latest_if_no_year` in `pick_filings`. When a company is found and the question names no
+year, search only that company's filings from its latest `doc_period`. Not applied without a company, and a
+named year with no filing is not replaced. New eval row `latest_default`; `company_year` is unchanged.
+**Why:** the 3M dividend question names no year, and its answer is in 3M's newest filing. Users who give no
+year usually mean "now". (The alternative, asking the user which year, cannot be scored on single-turn
+FinanceBench; planned for the Phase D agent as query rewriting.)
+
+| Row | Hit | Full recall | MRR | Right filing in top 5 | Filter kept gold | Lost vs in_filing |
+| --- | --- | --- | --- | --- | --- | --- |
+| company_year | 0.55 | 0.44 | 0.37 | 0.99 | 1.00 | 2 |
+| latest_default | 0.55 | 0.45 | 0.38 | 0.97 | 0.98 | 2 |
+
+**Per question** (the 6 dev questions whose filings changed): gained 1, lost 1.
+- Gained: 3M dividend trend (the target).
+- Lost: Pfizer "three companies acquired ... mentioned in this **10K** report": the latest Pfizer filing is a
+  10-Q, so the right filing (2021 10-K) was thrown away. The question named the form type, and the rule ignored it.
+- Filter discarded gold but the question was a miss anyway: Best Buy "are gross margins **historically**
+  consistent": gold is the 2023 10-K, latest is a 2024 10-Q.
+- Unchanged: Amcor, Boeing, Pfizer Q2 2023.
+
+**Reading:** no net gain on dev. "Latest" is a fair guess for current-state questions, but wrong when the
+question points elsewhere: a named form type ("10K report") or a history word ("historically"). This is the
+form-type problem again, now seen in 3 dev questions (J&J, Pfizer, Best Buy).
+**Decision:** pending (owner). Held-out not run for this change.
+
+**Noticed, not fixed:** "Q22023" (quarter + year with no space) is not read as 2023, because the full-year
+regex requires no digit just before "2023". It happened not to matter here.
