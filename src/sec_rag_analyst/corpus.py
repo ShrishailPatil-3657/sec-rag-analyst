@@ -95,9 +95,71 @@ def load_corpus(doc_names: list[str], directory: Path = PROCESSED_DIR):
     return chunks, np.vstack(vectors)
 
 
-def search_corpus(question: str, chunks: list[dict], vectors: np.ndarray, allowed: set[str] | None = None, top_k=5):
-    """Top_k chunks over the whole corpus, or only over the filings in `allowed`."""
+# Form type: which kind of filing (10-K, 10-Q, 8-K, earnings) the question points to.
+# Two ways to use it, each behind its own switch so every variant gets its own eval row:
+#   hard: drop the other filings (narrow_by_form)
+#   soft: keep every filing, give chunks of the preferred type a small score bonus (form_bonus)
+FORM_BONUS = 0.05  # fixed before looking at any result; deliberately not tuned on dev
+
+
+def detect_form_type(question: str) -> str | None:
+    """The form type a question explicitly points to: "10k", "10q", "8k", or None (tests/test_corpus.py).
+
+    Cues:
+      "Q1", "Q2", "Q3" (also "Q2 2023", "Q22023") or the word "quarter"  -> "10q"
+      "10-K" or "10K", or the word "annual"                              -> "10k"
+      "8-K" or "8K"                                                      -> "8k"
+    No cue -> None. Case is ignored.
+    Q4 is NOT a 10-Q cue: companies file no 10-Q for the fourth quarter; its numbers are in the 10-K.
+    """
+    cues = [
+        (r"\bQ[1-3](?!\d\b)|\bquarter", "10q"),  # "Q2", "Q2 2023", "Q22023", "quarter", "quarterly"
+        (r"\b10-?K\b|\bannual\b", "10k"),  # "10-K", "10K", "annual"
+        (r"\b8-?K\b", "8k"),  # "8-K", "8K"
+    ]
+    for pattern, form in cues:
+        if re.search(pattern, question, re.IGNORECASE):
+            return form  # first cue that matches wins
+    return None
+
+
+def form_choice(question: str, prefer_10k: bool = False) -> str | None:
+    """The form type to favour: the explicit cue if any, else "10k" when prefer_10k is on, else None."""
+    return detect_form_type(question) or ("10k" if prefer_10k else None)
+
+
+def narrow_by_form(allowed: list[str], filings: list[dict], form: str | None) -> list[str]:
+    """Hard filter: keep only the allowed filings of this form type. No form, or none of that type: keep all."""
+    if form is None:
+        return allowed
+    types = {f["doc_name"]: f["doc_type"].lower() for f in filings}
+    kept = [name for name in allowed if types[name] == form]
+    return kept or allowed
+
+
+def form_bonus(allowed: list[str], filings: list[dict], form: str | None) -> dict[str, float]:
+    """Soft preference: {doc_name: FORM_BONUS} for the allowed filings of this form type (empty if none)."""
+    if form is None:
+        return {}
+    types = {f["doc_name"]: f["doc_type"].lower() for f in filings}
+    return {name: FORM_BONUS for name in allowed if types[name] == form}
+
+
+def search_corpus(
+    question: str,
+    chunks: list[dict],
+    vectors: np.ndarray,
+    allowed: set[str] | None = None,
+    top_k=5,
+    bonus: dict[str, float] | None = None,
+):
+    """Top_k chunks over the whole corpus, or only over the filings in `allowed`.
+
+    bonus: {doc_name: amount} added to the similarity of that filing's chunks (the soft form-type preference).
+    """
     scores = vectors @ get_model().encode(QUERY_PREFIX + question, normalize_embeddings=True)
+    if bonus:
+        scores = scores + np.array([bonus.get(c["doc_name"], 0.0) for c in chunks])
     if allowed is not None:
         keep = np.array([c["doc_name"] in allowed for c in chunks])
         scores = np.where(keep, scores, -np.inf)  # filtered-out chunks can never rank

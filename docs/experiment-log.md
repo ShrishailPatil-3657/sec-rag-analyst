@@ -136,3 +136,36 @@ form-type problem again, now seen in 3 dev questions (J&J, Pfizer, Best Buy).
 
 **Noticed, not fixed:** "Q22023" (quarter + year with no space) is not read as 2023, because the full-year
 regex requires no digit just before "2023". It happened not to matter here.
+
+## 2026-12-15 · Fix 4: form-type filter (hard vs soft, with and without a 10-K default)
+
+**Change:** `detect_form_type` reads explicit cues: Q1-Q3 or "quarter" → 10-Q, "10-K" / "10K" / "annual" →
+10-K, "8-K" / "8K" → 8-K (first match wins; Q4 is not a cue, since no 10-Q is filed for Q4). Two switches on
+top of company_year, four rows:
+- **hard** (`narrow_by_form`): keep only filings of that type (never empties the list).
+- **soft** (`form_bonus`): keep every filing, add +0.05 to the similarity of chunks of that type. The bonus was
+  fixed before any run and not tuned.
+- **10k** variants: with no cue, prefer the 10-K (76 of 100 dev answers come from a 10-K).
+
+| Row | Hit | Full recall | MRR | Right filing in top 5 | Filter kept gold | Lost vs in_filing |
+| --- | --- | --- | --- | --- | --- | --- |
+| company_year | 0.55 | 0.44 | 0.37 | 0.99 | 1.00 | 2 |
+| cues_hard | 0.55 | 0.44 | 0.37 | 0.99 | 1.00 | 2 |
+| cues_soft | 0.55 | 0.44 | 0.37 | 0.99 | 1.00 | 2 |
+| cues_10k_hard | 0.53 | 0.43 | 0.36 | 0.92 | 0.93 | 4 |
+| cues_10k_soft | 0.54 | 0.44 | 0.37 | 0.95 | 1.00 | 3 |
+
+**Findings**
+- **Cues alone: no effect.** 14 dev questions have a cue, but only 4 of them still had more than one filing
+  after the company + year filter, and those 4 were already right or still wrong either way. The year usually
+  narrows the search to one filing already ("Q2 2023" → the only 2023 filing).
+- **The 10-K default hurts**, hard more than soft, as expected. Both losses are fiscal-year questions whose
+  answer is in a **Q4 earnings release**, not the 10-K: MGM "worst region in FY2022" (lost in both) and Ulta
+  "SG&A reduction in FY2023" (hard only). Hard also threw the right filing away 7 times (kept gold 0.93); soft
+  never did.
+- Soft loses less than hard when the guess is wrong, which is the expected trade-off, now measured.
+- The 2 remaining lost questions (3M: no year; J&J: date only) have no cue, so no form rule can reach them.
+
+**Decision:** pending (owner). Recommendation: keep the code with every switch off. On dev, choosing between
+filings is nearly solved (0.55 vs a 0.57 ceiling); the larger gaps are the ceiling itself and the answer stage.
+Owner gave no prediction for this run.
