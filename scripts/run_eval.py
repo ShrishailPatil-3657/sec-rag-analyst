@@ -1,12 +1,14 @@
 """Run a question set through the pipeline and save one line per question.
 
-usage: uv run python scripts/run_eval.py quick [--no-llm] [--retriever dense|bm25|hybrid] [--weights 2,1] [--rerank DEPTH] [--merge] [--corpus] [--resume RUN_FILE]
+usage: uv run python scripts/run_eval.py quick [--no-llm] [--retriever dense|bm25|hybrid] [--weights 2,1] [--rerank DEPTH] [--merge] [--corpus [--label-filings]] [--resume RUN_FILE]
 --retriever picks the search method (default dense, the Phase B baseline).
 --weights DENSE,BM25 sets the hybrid fusion weights (default 1,1).
 --rerank DEPTH reranks the top DEPTH candidates (dense or hybrid only) with the cross-encoder and keeps the top 5.
 --merge (with --rerank) fuses the first-stage order with the reranker order instead of using the reranker order alone.
 --corpus searches all 84 filings with the company + year filter (pick_filings, default switches) instead of
   the question's own filing. Dense only. A chunk counts for retrieval only if it is from the question's filing.
+--label-filings (with --corpus) labels each excerpt in the prompt with its filing, e.g.
+  [3M 10-K, fiscal 2022, page 42], and tells the model the excerpts may come from several filings (option B).
 --no-llm scores retrieval only (fast); without it each question also gets a local-model answer.
 --resume continues an interrupted run: questions already in RUN_FILE are skipped, new rows are appended.
 """
@@ -18,7 +20,7 @@ import time
 from pathlib import Path
 
 from sec_rag_analyst.corpus import load_corpus, load_filings, pick_filings, search_corpus
-from sec_rag_analyst.generation import MODEL, ask_ollama, build_prompt
+from sec_rag_analyst.generation import MODEL, ask_ollama, build_prompt, filing_label
 from sec_rag_analyst.hybrid import TOKENIZER, build_bm25, retrieve
 from sec_rag_analyst.metrics import gold_pages, retrieval_scores, summarize
 from sec_rag_analyst.prep import CHUNK_SIZE, OVERLAP
@@ -30,6 +32,7 @@ split_name = sys.argv[1]
 use_llm = "--no-llm" not in sys.argv
 merge = "--merge" in sys.argv
 corpus = "--corpus" in sys.argv
+label_filings = "--label-filings" in sys.argv
 retriever = sys.argv[sys.argv.index("--retriever") + 1] if "--retriever" in sys.argv else "dense"
 weights = [float(w) for w in sys.argv[sys.argv.index("--weights") + 1].split(",")] if "--weights" in sys.argv else None
 resume_path = Path(sys.argv[sys.argv.index("--resume") + 1]) if "--resume" in sys.argv else None
@@ -45,6 +48,9 @@ if corpus:
     corpus_docs = sorted({q["doc_name"] for q in questions.values()})
     filings = load_filings(corpus_docs)
     corpus_chunks, corpus_vectors = load_corpus(corpus_docs)
+if label_filings and not corpus:
+    sys.exit("--label-filings needs --corpus")
+labels = {f["doc_name"]: filing_label(f) for f in filings} if label_filings else None
 
 if resume_path:
     out_path = resume_path
@@ -61,6 +67,7 @@ else:
         + ("" if rerank_depth is None else f"-rerank{rerank_depth}")
         + ("-merge" if merge else "")
         + ("-corpus" if corpus else "")
+        + ("-labels" if label_filings else "")
     )
     out_path = Path("data/processed/runs") / f"{run_id}.jsonl"
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -73,6 +80,7 @@ else:
         "rerank_depth": rerank_depth,
         "rerank_merge": merge,
         "corpus": "company_year filter, 84 filings" if corpus else None,
+        "label_filings": label_filings,
         "reranker": RERANKER_NAME if rerank_depth else None,
         "bm25_tokenizer": TOKENIZER,
         "chunk_size": CHUNK_SIZE,
@@ -125,7 +133,7 @@ with out_path.open("a") as f:  # append, so rows already saved are never lost
         pages = [h["page_index"] if h.get("doc_name", q["doc_name"]) == q["doc_name"] else -1 for h in hits]
         scores = retrieval_scores(gold_pages(q), pages, k=TOP_K)
         all_scores.append(scores)
-        answer = ask_ollama(build_prompt(q["question"], hits)) if use_llm else None
+        answer = ask_ollama(build_prompt(q["question"], hits, labels)) if use_llm else None
         f.write(
             json.dumps(
                 {

@@ -169,3 +169,49 @@ top of company_year, four rows:
 **Decision:** pending (owner). Recommendation: keep the code with every switch off. On dev, choosing between
 filings is nearly solved (0.55 vs a 0.57 ceiling); the larger gaps are the ceiling itself and the answer stage.
 Owner gave no prediction for this run.
+
+## 2026-12-15 · Corpus-wide answer accuracy (option A: prompt unchanged)
+
+**Change:** `run_eval.py --corpus`: retrieval is the company + year filter over 84 filings (form-type and
+latest-filing switches off). Prompt, model (qwen3:8b), judge and top 5 unchanged. Checked before the run:
+retrieval-only reproduces in-filing 0.57 and corpus-wide 0.55.
+**Baseline to compare (in-filing, dev):** 31% correct, 32% wrong, 37% not found (run 20261117-125715-dev,
+after the abstention fix). Correction: before the run, Claude quoted 32 / 36 / 32, which are the numbers from
+*before* the abstention fix (a stale report.txt). The prediction below was made against those.
+**Owner's prediction:** 28-30% correct, 38% wrong, 32-34% not found. Reason given: when the right chunk is
+missing, accuracy suffers more than the hit rate shows.
+
+**Result** (run 20261215-153228-dev-corpus, judged with the same frozen judge):
+
+| Setup | Hit | Correct | Wrong | Not found | Supported |
+| --- | --- | --- | --- | --- | --- |
+| In-filing (right filing given) | 0.57 | 31% | 32% | 37% | 33% |
+| Corpus-wide, company + year filter | 0.55 | **32%** | **28%** | **40%** | 33% |
+| Owner's prediction | | 28-30% | 38% | 32-34% | |
+
+**Per question:** 92 of 100 verdicts unchanged. Of the 8 that changed:
+- **3 are noise.** Same 5 chunks in both runs, but the model worded its answer differently and the verdict
+  flipped (Kraft Heinz and Amazon wrong → correct, Adobe not found → wrong).
+- **5 come from corpus-wide search** (different chunks):
+  - correct → not found: PepsiCo (Q1 earnings release crowded the 8-K), J&J 2023 (the known lost question).
+  - wrong → not found: Best Buy (chunks from 4 filings), Pfizer (2021 10-K mixed with the Q2 2023 10-Q).
+  - wrong → correct: J&J 2022 (Q4 earnings release + 10-K together).
+
+**Findings**
+- **Accuracy did not drop: 32% vs 31%, within noise.** Searching all filings with the filter costs nothing
+  measurable in correct answers on dev.
+- **Mixed filings make the model abstain rather than guess.** Wrong answers fell (32 → 28) and "not found" rose
+  (37 → 40). With conflicting excerpts the model said "not found", the behaviour the project prefers to a guess.
+  The owner's prediction expected more wrong answers; the model reacted with abstentions instead.
+- **Run-to-run noise exists.** With identical chunks and temperature 0, 14 of 79 answers were worded
+  differently and 3 verdicts flipped. Likely cause: qwen3:8b was re-pulled on 2026-12-01 (after the baseline run),
+  and/or an Ollama update. Differences of about ±3 questions on dev are not evidence of anything.
+- **The "Q22023" gap mattered once:** Pfizer's question writes "Q22023", the year was not read, so both Pfizer
+  filings were searched (2 of the 5 corpus-caused changes involve unparsed or mixed years).
+
+**Next:** option B (label each excerpt with company, form type and fiscal year), compared against this run,
+especially on the 20 dev questions whose top 5 mixes filings.
+
+## 2026-12-15 · Option B: label each excerpt with its filing — prediction, run pending
+
+**Owner's prediction:** 33% correct (option A: 32 / 28 / 40). Made before the run.
