@@ -212,6 +212,35 @@ missing, accuracy suffers more than the hit rate shows.
 **Next:** option B (label each excerpt with company, form type and fiscal year), compared against this run,
 especially on the 20 dev questions whose top 5 mixes filings.
 
-## 2026-12-15 · Option B: label each excerpt with its filing — prediction, run pending
+## 2026-12-15 · Option B: label each excerpt with its filing
 
 **Owner's prediction:** 33% correct (option A: 32 / 28 / 40). Made before the run.
+
+**Change:** `run_eval.py --corpus --label-filings`. Each excerpt is labelled `[3M 10-K, fiscal 2022, page 42]`
+(`filing_label` in `generation.py`), and the rules say the excerpts may come from several filings and to use the
+one the question asks about. Retrieval identical to option A (hit 0.55). Judge unchanged.
+Run 20261215-162312-dev-corpus-labels.
+
+| Prompt | Correct | Wrong | Not found | Supported |
+| --- | --- | --- | --- | --- |
+| A: page labels only | 32% | 28% | 40% | 33% |
+| **B: filing labels** | **32%** | **33%** | **35%** | 34% |
+| Owner's prediction | 33% | | | |
+
+**On the 20 questions whose top 5 mixes filings** (the target): A 9 correct / 1 wrong / 10 not found;
+B 8 / 3 / 9. No help; slightly worse (JPMorgan Q2 2022 and MGM FY2022 became wrong).
+**On the other 80** (one filing only, so labels add no information): only 19 of 80 answers were word-for-word
+the same, and verdicts moved from "not found" to answers: A 23 / 27 / 30, B 24 / 30 / 26.
+
+**Findings**
+- **Correct answers did not change (32%).** The labels did not help the model pick the right filing.
+- **The model became more willing to answer, not more accurate.** 5 abstentions turned into answers, and most
+  of them were wrong. The project prefers "not found" to a guess, so B is worse on what matters.
+- **A prompt change touches every question, not only the targeted ones.** The rules sentence changed
+  behaviour on the 80 single-filing questions too. A small model is sensitive to wording, so any prompt
+  experiment has to be judged on all questions.
+- 12 verdicts changed against about 3 from pure noise, so the shift in behaviour is real; the shift in
+  correct answers (0) is not.
+
+**Decision (recommended):** keep option A (no labels) as the default; keep `--label-filings` as a switch.
+Filing labels may still be needed for clear citations in the demo, where the judge is not the measure.
