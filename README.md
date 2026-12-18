@@ -1,5 +1,7 @@
 # SEC RAG Analyst
 
+[![CI](https://github.com/ShrishailPatil-3657/sec-rag-analyst/actions/workflows/ci.yml/badge.svg)](https://github.com/ShrishailPatil-3657/sec-rag-analyst/actions/workflows/ci.yml)
+
 A local retrieval-augmented QA system over SEC filings (10-K, 10-Q, 8-K, earnings releases) that answers with
 page-level citations or says "not found", plus an evaluation harness that measures each retrieval change on the
 150 open-source [FinanceBench](https://github.com/patronus-ai/financebench) questions. Everything runs locally:
