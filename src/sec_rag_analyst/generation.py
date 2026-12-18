@@ -47,7 +47,7 @@ def build_prompt(question: str, hits: list[dict], labels: dict[str, str] | None 
 
     labels (option B): {doc_name: filing_label(...)}. When given, each excerpt is labelled with its filing too,
     and the rules say the excerpts may come from several filings. Without labels the prompt is exactly the
-    option A / Phase B prompt, so earlier runs stay reproducible.
+    baseline prompt, so earlier runs stay reproducible.
     """
     excerpts = []
     for hit in hits:

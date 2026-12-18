@@ -11,6 +11,8 @@ from pathlib import Path
 from sec_rag_analyst.prep import prepare
 from sec_rag_analyst.retrieval import load_index
 
+if len(sys.argv) < 2 or sys.argv[1] not in ("dev", "held_out", "quick"):
+    sys.exit(__doc__)
 split_name = sys.argv[1]
 split = json.loads(Path("data/eval/split.json").read_text())
 rows = map(json.loads, Path("data/financebench/data/financebench_open_source.jsonl").read_text().splitlines())

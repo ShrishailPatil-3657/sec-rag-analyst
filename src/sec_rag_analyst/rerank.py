@@ -39,15 +39,11 @@ def rerank(
     candidates: chunk positions (indexes into `chunks`), in whatever order the first-stage search gave them
     score_fn:   takes a list of (question, chunk_text) pairs and returns one score per pair, in the same order
 
-    TODO (yours). Three steps:
-    1. Build one (question, text) pair for every candidate. The text is chunks[position]["text"].
-    2. Call score_fn once with all the pairs (one call is much faster than one call per pair).
-    3. Sort the candidates by their score, highest first, and keep top_k.
-    Think about: why is it important that scores stay lined up with candidates?
+    All pairs are scored in one call (batched), and scores stay aligned with `candidates` by position.
     """
     pairs = [(question, chunks[i]["text"]) for i in candidates]
     scores = score_fn(pairs)
-    best = sorted((zip(candidates, scores)), key=lambda pair: pair[1], reverse=True)[:top_k]
+    best = sorted(zip(candidates, scores, strict=True), key=lambda pair: pair[1], reverse=True)[:top_k]
     return [candidate for candidate, _ in best]
 
 

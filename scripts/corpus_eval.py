@@ -1,10 +1,10 @@
-"""Phase C, last step: corpus-wide search with and without a metadata filter. Retrieval only, no LLM.
+"""Corpus-wide search with and without a metadata filter. Retrieval only, no LLM.
 
 usage: uv run python scripts/corpus_eval.py [dev|held_out]
 The corpus is the 84 filings that have FinanceBench questions (pypdf text, 1,000 / 200 chunks, bge-small),
 so it is easier than searching all 368 PDFs. A retrieved chunk counts only if it is from the question's own
 filing AND on a gold page. Rows:
-  in_filing     search only the question's filing (the earlier setup; should match the Phase B numbers)
+  in_filing     search only the question's filing (in-filing ceiling; matches the baseline numbers)
   corpus        search all 84 filings, no filter
   company       search the filings of the company named in the question
   company_year  ... and from the latest year named in the question

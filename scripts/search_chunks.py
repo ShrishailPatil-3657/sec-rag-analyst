@@ -7,6 +7,8 @@ import sys
 
 from sec_rag_analyst.retrieval import load_index, search
 
+if len(sys.argv) < 2:
+    sys.exit(__doc__)
 question = sys.argv[1]
 doc_name = sys.argv[2] if len(sys.argv) > 2 else "3M_2018_10K"
 

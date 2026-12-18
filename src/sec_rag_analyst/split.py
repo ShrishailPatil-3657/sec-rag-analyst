@@ -7,7 +7,7 @@ from collections import defaultdict
 def make_split(questions: list[dict], seed: int = 42, held_out_size: int = 50, quick_size: int = 30) -> dict:
     """Return {"dev": [ids], "held_out": [ids], "quick": [ids]}.
 
-    Rules (see docs/superpowers/specs/2026-11-07-eval-harness-design.md):
+    Rules (see docs/evaluation.md):
     - ids are the `financebench_id` values.
     - held_out has `held_out_size` questions, dev has all the rest; no id in both.
     - Each `question_type` group is split in the same proportion, so dev and held_out
@@ -18,7 +18,6 @@ def make_split(questions: list[dict], seed: int = 42, held_out_size: int = 50, q
     groups = defaultdict(list)
     for q in questions:
         groups[q["question_type"]].append(q["financebench_id"])
-    # print(groups)
 
     rng = random.Random(seed)  # one generator, reused for every random choice below
 
@@ -29,7 +28,6 @@ def make_split(questions: list[dict], seed: int = 42, held_out_size: int = 50, q
     shares = {label: held_out_size * len(groups[label]) / total for label in labels}
     counts = {label: int(shares[label]) for label in labels}
     leftover = held_out_size - sum(counts.values())
-    # print({"Shares":shares, "Counts":counts, "Leftovers": leftover})
     by_remainder = sorted(labels, key=lambda label: shares[label] - counts[label], reverse=True)
     for label in by_remainder[:leftover]:
         counts[label] += 1

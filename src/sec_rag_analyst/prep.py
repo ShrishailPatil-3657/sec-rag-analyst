@@ -14,6 +14,7 @@ OVERLAP = 200  # characters shared with the previous chunk
 
 
 def extract_pages(doc_name: str) -> list[dict]:
+    """Read a FinanceBench PDF with pypdf: one record per page with page_index (0-based) and page_number (1-based)."""
     reader = PdfReader(PDF_DIR / f"{doc_name}.pdf")
     return [
         {
@@ -35,10 +36,6 @@ def clean_layout_text(text: str) -> str:
       3. lines that are empty after that are dropped
       4. inside a line, a run of 2 or more spaces (a column gap) becomes " | "; single spaces stay
     """
-    # TODO(you): loop over text.splitlines(), apply the rules to each line, join the kept lines with "\n".
-    # Hint: the `re` module does rules 1 and 4 in one call each. re.sub(pattern, replacement, line)
-    #   r"\$\s+" matches "$" plus the spaces after it;  r" {2,}" matches 2 or more spaces in a row.
-    #   Order matters: do rule 1 before rule 4, or the gap after "$" turns into " | " first.
     kept = []
     for line in text.splitlines():
         line = re.sub(r"\$\s+", "$", line)
@@ -51,11 +48,8 @@ def clean_layout_text(text: str) -> str:
 
 
 def extract_pages_layout(doc_name: str) -> list[dict]:
-    """Like extract_pages, but read with PyMuPDF in layout mode, then cleaned with clean_layout_text."""
-    # TODO(you): open the PDF with pymupdf.open(PDF_DIR / f"{doc_name}.pdf"), loop over its pages with
-    # enumerate, and build the same dict as extract_pages (doc_name, page_index, page_number, text).
-    # Hint: page.get_text(sort=True) gives the layout text ("sort" keeps reading order top-to-bottom,
-    #   left-to-right, so a row's label and its numbers end up on one line).
+    """Like extract_pages, but read with PyMuPDF in layout mode (sort=True keeps a table row's label and values on
+    one line), then cleaned with clean_layout_text."""
     doc = pymupdf.open(PDF_DIR / f"{doc_name}.pdf")
     return [
         {
@@ -69,6 +63,12 @@ def extract_pages_layout(doc_name: str) -> list[dict]:
 
 
 def make_chunks(doc_name: str, pages: list[dict], chunk_size: int = CHUNK_SIZE, overlap: int = OVERLAP) -> list[dict]:
+    """Cut each page into fixed-size character windows that overlap by `overlap` characters.
+
+    Chunks never cross a page boundary, so every chunk carries exactly one page_index / page_number.
+    """
+    if not 0 <= overlap < chunk_size:
+        raise ValueError(f"overlap must be in [0, chunk_size), got overlap={overlap}, chunk_size={chunk_size}")
     chunks = []
     step = chunk_size - overlap
     # shorter pieces are dropped (a tail already inside the previous chunk); capped so a large overlap

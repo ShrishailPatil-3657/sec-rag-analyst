@@ -1,4 +1,4 @@
-"""Phase C, table-aware step 1: compare pypdf text with PyMuPDF layout text on retrieval only.
+"""Compare pypdf text with PyMuPDF layout text on retrieval only.
 
 usage: uv run python scripts/extraction_compare.py
 Only the page text changes. Chunking stays at 1,000 / 200, dense bge-small search inside the known filing, top 5,

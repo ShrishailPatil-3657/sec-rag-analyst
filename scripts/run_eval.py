@@ -1,7 +1,7 @@
 """Run a question set through the pipeline and save one line per question.
 
 usage: uv run python scripts/run_eval.py quick [--no-llm] [--retriever dense|bm25|hybrid] [--weights 2,1] [--rerank DEPTH] [--merge] [--corpus [--label-filings]] [--resume RUN_FILE]
---retriever picks the search method (default dense, the Phase B baseline).
+--retriever picks the search method (default dense, the baseline).
 --weights DENSE,BM25 sets the hybrid fusion weights (default 1,1).
 --rerank DEPTH reranks the top DEPTH candidates (dense or hybrid only) with the cross-encoder and keeps the top 5.
 --merge (with --rerank) fuses the first-stage order with the reranker order instead of using the reranker order alone.
@@ -28,6 +28,8 @@ from sec_rag_analyst.rerank import RERANKER_NAME, retrieve_reranked
 from sec_rag_analyst.retrieval import MODEL_NAME, load_index
 
 TOP_K = 5
+if len(sys.argv) < 2 or sys.argv[1] not in ("dev", "held_out", "quick"):
+    sys.exit(__doc__)
 split_name = sys.argv[1]
 use_llm = "--no-llm" not in sys.argv
 merge = "--merge" in sys.argv
@@ -101,7 +103,7 @@ bm25_cache = {}
 
 
 def retrieve_in_filing(q: dict) -> list[dict]:
-    """Search only the question's own filing with the chosen retriever (the Phase B/C setup)."""
+    """Search only the question's own filing with the chosen retriever (the in-filing setup)."""
     chunks, vectors = load_index(q["doc_name"])
     if q["doc_name"] not in bm25_cache:  # build the keyword index once per filing
         bm25_cache[q["doc_name"]] = build_bm25(chunks)

@@ -8,7 +8,7 @@ from sec_rag_analyst.generation import MODEL, OLLAMA_URL
 
 VERDICTS = ("correct", "incorrect", "not_found")
 
-# These rules come from hand grading 12 answers (see docs/judge-rules-draft.md).
+# These rules come from hand grading 12 answers (see docs/judge.md).
 RULES = """You are grading an answer from a question-answering system over SEC filings.
 You get the question, the gold (reference) answer, the model's answer, and the excerpts the model was given.
 Decide two things.

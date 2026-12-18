@@ -47,15 +47,6 @@ def pick_filings(
        3M's newest filing). A year that is named but has no filing is not replaced by the latest one.
     Return doc_names in the same order as `filings`.
     """
-    # TODO(you): write the two steps.
-    # Hints:
-    #   - Names to look for, for one filing f:  [f["company"]] + ALIASES.get(f["company"], [])
-    #   - Whole-word, case-insensitive match:   re.search(rf"\b{re.escape(name)}\b", question, re.IGNORECASE)
-    #     \b is a word boundary, so "aes" does not match inside "sales". re.escape keeps "&" and "." literal.
-    #   - Years:  re.findall(r"(?<!\d)20\d\d(?!\d)", question) gives strings like ["2018", "2017"]; int() them,
-    #     take max. Not \b here: in "FY2018" there is no word boundary between "Y" and "2", so \b would miss it.
-    #     (?<!\d) means "no digit just before", (?!\d) means "no digit just after".
-    # Step 1: company
     by_company = []
     for f in filings:
         names = [f["company"]] + ALIASES.get(f["company"], [])

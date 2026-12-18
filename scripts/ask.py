@@ -12,6 +12,8 @@ from sec_rag_analyst.retrieval import load_index, search
 
 show_chunks = "--chunks" in sys.argv
 args = [a for a in sys.argv[1:] if a != "--chunks"]
+if not args:
+    sys.exit(__doc__)
 question = args[0]
 doc_name = args[1] if len(args) > 1 else "3M_2018_10K"
 

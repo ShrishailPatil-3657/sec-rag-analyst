@@ -59,9 +59,8 @@ def rrf(rankings: list[list[int]], k: int = RRF_K, weights: list[float] | None =
     scores = {}
     for ranking, weight in zip(rankings, weights, strict=True):
         for rank, chunk in enumerate(ranking, start=1):
-            scores[chunk] = 1 / (k + rank) * weight if chunk not in scores else scores[chunk] + 1 / (k + rank) * weight
-    order = sorted(scores, key=scores.get, reverse=True)
-    return order
+            scores[chunk] = scores.get(chunk, 0.0) + 1 / (k + rank) * weight
+    return sorted(scores, key=scores.get, reverse=True)
 
 
 def retrieve(
