@@ -1,4 +1,4 @@
-"""Tests for the PyMuPDF layout extraction in prep.py (Phase C, table-aware step 1)."""
+"""Tests for the PyMuPDF layout extraction in prep.py."""
 
 import json
 from pathlib import Path
@@ -48,6 +48,7 @@ PDF = Path("data/financebench/pdfs/3M_2018_10K.pdf")
 PYPDF_PAGES = Path("data/processed/3M_2018_10K.pages.json")
 
 
+@pytest.mark.data
 @pytest.mark.skipif(not (PDF.exists() and PYPDF_PAGES.exists()), reason="FinanceBench data not present")
 def test_layout_pages_line_up_with_pypdf_pages():
     old = json.loads(PYPDF_PAGES.read_text(encoding="utf-8"))
