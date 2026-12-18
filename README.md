@@ -1,233 +1,242 @@
 # SEC RAG Analyst
 
-A system that answers questions about SEC filings and cites the page, plus a test bench that measures each RAG technique on the same benchmark (FinanceBench, 150 questions).
+A local retrieval-augmented QA system over SEC filings (10-K, 10-Q, 8-K, earnings releases) that answers with
+page-level citations or says "not found", plus an evaluation harness that measures each retrieval change on the
+150 open-source [FinanceBench](https://github.com/patronus-ai/financebench) questions. Everything runs locally:
+`bge-small-en-v1.5` embeddings, `qwen3:8b` through Ollama, and a calibrated LLM judge.
 
-## Results table
+## Key findings
 
-Filled in one row at a time, one change per row. Numbers are on the 50 held-out questions (run once, never tuned on). Dev numbers (100 questions) are in the Phase B notes. Accuracy and faithfulness come from a local LLM judge (qwen3:8b) that agreed with my hand grades on 10 of 10 unseen answers. That sample is small, and one known judge miss remains (see Phase B).
+- **Retrieval is the bottleneck.** On held-out questions the baseline retrieves a gold page for 56% of them and
+  answers 30% correctly. On dev, answers were correct 47% of the time when the gold page was retrieved and 9%
+  when it was not.
+- **Simple dense retrieval was not beaten.** BM25, hybrid search with Reciprocal Rank Fusion, a general-purpose
+  cross-encoder reranker and four chunk sizes all scored at or below the dense baseline on dev (Hit@5 0.57).
+- **Year matters more than company in corpus-wide search.** Searching all 84 filings drops dev Hit@5 from 0.57 to
+  0.37; a rule-based company + fiscal-year filter brings it back to 0.55 (held-out: 0.38 to 0.48 against a 0.56
+  ceiling). Answer accuracy with the filter matched in-filing accuracy on dev (32% vs 31%).
+- **The system abstains more than it guesses.** 36% of held-out answers are "not found"; mixing filings in the
+  context increased abstentions rather than wrong answers. Labelling excerpts with their filing made the model
+  answer more often without answering correctly more often.
 
-| Technique | Config | Hit@5 | Accuracy | Faithfulness | What failed |
+## Architecture
+
+```mermaid
+flowchart LR
+    subgraph Prepare["Prepare (once per filing)"]
+        PDF[FinanceBench PDF] --> Pages["Pages<br/>pypdf, page_index + page_number"]
+        Pages --> Chunks["Chunks<br/>1,000 chars, 200 overlap"]
+        Chunks --> Emb["Embeddings<br/>bge-small-en-v1.5"]
+        Emb --> Index[("In-memory index<br/>NumPy array + metadata")]
+    end
+    subgraph Answer["Answer (per question)"]
+        Q[Question] --> Filter["Metadata filter<br/>company + fiscal year"]
+        Filter --> Search["Dense top-5<br/>cosine similarity"]
+        Index --> Search
+        Search --> Prompt["Prompt: answer only from excerpts,<br/>cite pages, else 'not found'"]
+        Prompt --> LLM["qwen3:8b<br/>Ollama, temperature 0"]
+        LLM --> Out[Answer + cited pages]
+    end
+    subgraph Eval["Evaluate"]
+        Out --> Metrics["Hit@5, MRR<br/>vs gold page_index"]
+        Out --> Judge["LLM judge<br/>correct / incorrect / not found,<br/>evidence in context"]
+    end
+```
+
+The in-filing setup (used for the baseline and the retrieval ablations) skips the filter and searches only the
+question's own filing. BM25, hybrid RRF and reranking are implemented behind flags but not used by default.
+
+## Evaluation results
+
+FinanceBench open-source set: 150 questions, split once into **dev** (100, used to choose variants) and
+**held-out** (50, run once per stage). Hit@5 and MRR compare retrieved `page_index` with the gold evidence page.
+Answers are graded by a local LLM judge checked against human grades (12/12 and 10/12 agreement on the
+12-item tuning set; 10/10 and 10/10 on 10 unseen items, a small sample). **Evidence in context** is the share of
+questions where the judge found the gold answer derivable from the retrieved excerpts; it measures context
+sufficiency, not whether the generated answer is faithful to them. See [docs/judge.md](docs/judge.md).
+
+### Baseline, known filing (in-filing search)
+
+| Split | Questions | Hit@5 | MRR | Correct | Incorrect | Not found | Evidence in context |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| dev | 100 | 0.57 | 0.40 | 31% | 32% | 37% | 33% |
+| **held-out** | 50 | **0.56** | **0.42** | **30%** | **34%** | **36%** | **34%** |
+
+### Corpus-wide search (84 filings, filing not given)
+
+| Split | Setup | Hit@5 | MRR | Right filing in top 5 | Correct | Incorrect | Not found |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| dev | no filter | 0.37 | 0.22 | 0.79 | | | |
+| dev | company filter | 0.41 | 0.28 | 0.92 | | | |
+| dev | company + year filter | 0.55 | 0.37 | 0.99 | 32% | 28% | 40% |
+| held-out | no filter | 0.38 | 0.23 | 0.68 | | | |
+| held-out | company filter | 0.44 | 0.25 | 0.86 | | | |
+| held-out | company + year filter | 0.48 | 0.37 | 0.90 | | | |
+
+Answer accuracy was measured for the dev company + year row only; the held-out corpus-wide rows are retrieval only.
+The dev filter rules (short fiscal years such as "FY22", fallback to an earlier named year) were found by reading
+dev failures, which partly explains the larger held-out gap to the in-filing ceiling (0.08 vs 0.02).
+
+## Retrieval experiments and ablations
+
+All rows: dev split, top 5, retrieval only unless noted; one change at a time against the baseline. Differences of
+a few points on 100 questions are within noise. Full entries, commands and per-question gains/losses are in
+[docs/experiment-log.md](docs/experiment-log.md).
+
+| Technique | Config | Hit@5 | Full recall | MRR | Outcome |
 | --- | --- | --- | --- | --- | --- |
-| Baseline | fixed 1,000-char chunks, bge-small dense top-5, qwen3:8b | 0.56 | 30% (34% wrong, 36% not found) | 34% | Gold page missed on 38% of questions. Right page but wrong or incomplete answer on 18%: numbers for ratios sit in a different chunk, wrong column or units. |
-
-## How it works
-
-Written after Phase A. It describes the baseline pipeline that every later technique is compared with.
-
-**From PDF to answer**
-
-1. extract_pages.py reads each page of the PDF and saves its text with a page_index (0-based) and a page_number (1-based).
-2. chunk_pages.py cuts each page into chunks of 1,000 characters with 200 characters of overlap, so a sentence cut at the edge still appears whole in the next chunk. Every chunk keeps its page_index and page_number so the answer can cite a page.
-3. When I ask a question, ask.py calls load_index() in retrieval.py. If the chunk vectors are not saved yet, it turns every chunk into a vector with the BGE model and saves them to a file on disk. Otherwise it reuses the saved file. For now the vectors sit in memory as a plain array. Later I will move them to Postgres with pgvector.
-4. The question is turned into a vector with the same model. All vectors are normalized, so a dot product between the question vector and every chunk vector gives the cosine similarity. I keep the 5 chunks with the highest scores.
-5. generation.py builds a prompt: the rules (answer only from the text, cite pages, say "not found" if the answer is missing), then the 5 chunks labelled with their pages, then the question. A local Ollama model (qwen3:8b) writes the answer, and ask.py prints it with the pages it was given.
-
-**Why a table is hard for this pipeline, and when it is not**
-
-A table is hard when its labels get separated from its numbers. This happens when the table is cut between two chunks, or when the PDF text comes out with one value per line, so I can no longer tell which row and column a number belongs to. A chunk that is mostly numbers also scores lower in the search than a chunk of normal sentences, so the right chunk can rank far below the top 5. It also fails when my question uses different words from the row label, for example "capital expenditure" versus "Purchases of property, plant and equipment". A table works well when each row stays together on one line with its label, and the question uses the same words as the table, like the dates in the AMD share repurchase table.
-
-**Why the model answered instead of saying "not found"**
-
-In the 3M questions, the chunks it received looked like they contained the answer. In one, a bare number sat right under the words "capital spending", so the model took it as the answer. The "not found" rule is only an instruction in the prompt. Nothing checks the answer against the text afterwards, and the model cannot know that the right number was in a chunk it never received. When the retrieved text is clearly unrelated, as in the AMD quick ratio question, the model did say "not found". It guesses when the text is close to the topic but not the answer.
-
-## Phase notes
-
-One section per phase: what I built, what the result was, what failed, what I learned. Concept explanations live in [docs/notes.md](docs/notes.md).
-
-### Phase A: Baseline (days 1-3)
-
-**What I built**
-
-1. PDF to pages (pypdf), keeping `page_index` (0-based) and `page_number` (1-based).
-2. Pages to chunks: about 1,000 characters with 200 overlap, labelled with page and chunk number.
-3. Chunks to vectors with a local embedding model (BGE-small), saved to disk. The index is a plain array in memory.
-4. A question is turned into a vector with the same model. The vectors are normalized, so `vectors @ question_vector` is cosine similarity, and the top 5 chunks are kept.
-5. The 5 chunks go into a prompt (answer only from the text, cite pages, otherwise say "not found") and a local model (Ollama, qwen3:8b) writes the answer.
-6. `scripts/ask.py` runs all of this from the terminal for one filing.
-
-**What I tested**
-
-Hand checks on the benchmark questions for two filings: `3M_2018_10K` (2 questions) and `AMD_2022_10K` (7 questions). I compared the retrieved pages with the gold evidence using `page_index`, and read each answer against the gold answer. I also wrote 2 extra questions of my own about an AMD share-repurchase table. They are not benchmark questions, and I wrote them after reading the table, so they are easier than the real ones.
-
-**Results (hand graded, 9 benchmark questions, not a rate)**
-
-| Filing | Question | Gold page in top 5 | Model answer | Verdict |
-| --- | --- | --- | --- | --- |
-| 3M | 03029 capex FY2018 ($1,577M) | no (best gold chunk ranked 273 of 816) | $8,738M, wrong column | confidently wrong |
-| 3M | 04672 net PP&E FY2018 ($8.70B) | no (best gold chunk ranked 111) | $0.222B, wrong row | confidently wrong |
-| AMD | 00222 quick ratio | no (ranked 140 and 401) | `not found` | abstained, which was the right call |
-| AMD | 00995 major products | yes, rank 4 | correct list | correct |
-| AMD | 01198 what drove revenue | yes by page, but the answer chunk ranked 6th | only the Xilinx acquisition | partial |
-| AMD | 00917 what drove operating margin | yes, rank 4 | correct reason plus unsupported extra text | mostly correct |
-| AMD | 01279 largest cash flow source | yes, rank 5 | operating activities | correct |
-| AMD | 00563 fastest-growing segment | no | Data Center, 64% (from page 43, not the gold page 48) | correct, other page |
-| AMD | 00757 customer concentration | no, but the gold chunk sits next to a retrieved page | "yes", without the 16% figure | partial |
-
-- Gold page in the top 5: 3M 0 of 2, AMD 4 of 7.
-- Answers: 3 correct, 1 mostly correct, 2 partial, 1 abstained, 2 confidently wrong.
-- My own 2 table questions (AMD share repurchases, page 41): both correct.
-
-**What failed and why**
-
-Retrieval:
-- **Chunks full of numbers embed weakly.** The 3M gold chunks ranked 111th and 273rd, while prose chunks about "capital spending" ranked in the top 5.
-- **The question and the filing use different words.** "capital expenditure" versus "Purchases of property, plant and equipment". "PPNE" never appears in the filing.
-- **Exhibit-list pages (103 to 106 in AMD) crowded the top 5.** They took 9 of 35 slots across the 7 AMD questions, because their boilerplate matches short, general questions.
-- **Scores are bunched together** (top 5 often within 0.01 to 0.02), so the ranking among them is close to arbitrary. In AMD question 3 the answer chunk lost by 0.001.
-- **A page-level hit is not a chunk-level hit.** In AMD question 3 the right page was retrieved but not the chunk with the answer.
-
-Chunking and parsing:
-- **Tables are cut between chunks.** The 3M capex table was split, so the next chunk held a bare "8,738" with no labels.
-- **Table layout depends on the PDF.** pypdf wrote the 3M table one value per line, so row and column were lost. In the AMD repurchase table each row stayed on one line, and the questions worked.
-
-Generation:
-- **The model sometimes answers when it should say "not found".** On 3M it picked a number from a fragment with no labels. On AMD question 1 it abstained correctly, so the behaviour is inconsistent.
-- **It adds text that is not in the excerpts** (AMD question 4) and writes "likely" when unsure (AMD question 3).
-- **It put pages after "not found"**, although the prompt says to reply exactly "not found".
-- **Small citation slip.** In AMD question 2 a phrase from page 60 was cited as page 4.
-
-**What worked**
-- Prose questions (products, drivers, cash flow) were mostly found and answered well.
-- Tables worked when the row stayed intact and the question used the table's own words (the AMD repurchase table, 2 of 2).
-- The model abstained when the context was clearly off-topic.
-
-**What I learned**
-- Dense (embedding) search matches meaning, not exact words. It handles synonyms and misses exact line items and acronyms.
-- "Tables fail" is too broad. They fail when the text is flattened, when the question uses different words from the row labels, or when a row is cut between chunks.
-- A wrong answer can come from retrieval or from generation. `--chunks` shows which one.
-- Raising `top_k` would not have fixed the 3M questions, because the gold chunks ranked far below 5.
-- The benchmark's `evidence_page_num` is the 0-based PDF page, not the printed number. For AMD, printed page = `page_number` - 3. Citations shown to a user should probably include both.
-
-**Open decisions for Phase B**
-- Score hit rate by page or by chunk, or both?
-- If the answer is right but comes from a page other than the gold page (AMD question 6), is that a hit?
-- Count `not found (page ...)` as an abstention.
-- Decide how to grade long-form answers (drivers, explanations), where wording differs from the gold answer.
-
-### Phase B: Eval harness (days 4-5)
-
-**What I built**
-
-1. A fixed split of the 150 questions with a set seed: 100 dev (for debugging and error analysis), 50 held-out (run once for the headline numbers), plus a 30-question quick set.
-2. Retrieval metrics per question: hit rate (any gold page in the top 5), full recall (all gold pages), mean fraction of gold pages found, and MRR (how high the first gold page ranks). All compare `page_index`.
-3. A batch runner (`scripts/run_eval.py`) that runs a split end to end, logs the config (models, chunking, git commit) and saves the retrieved chunks with each answer. It can resume after an interruption.
-4. An LLM judge (`src/sec_rag_analyst/judge.py`, local qwen3:8b, temperature 0). It gives each answer a verdict (`correct`, `incorrect`, `not_found`) and a `supported` flag (do the retrieved pages contain what is needed to derive the gold answer, which is the faithfulness score). `not_found` is decided by code, not by the model.
-5. `scripts/report.py`: rates by question type and a failure-type breakdown for any judged run.
-
-**How I checked the judge**
-
-- On my first 12 hand grades it agreed on `correct` 12/12 and on `supported` 10/12. The prompt was changed twice while looking at those same items, so that is optimistic.
-- On 10 dev answers it had never seen (4 judged correct, 4 incorrect, 2 not found, verdicts hidden while I graded), it agreed on `correct` 10/10 and `supported` 10/10. One item I first graded "partially supported" (a table cut off at the last line, 90% there) and then counted as supported.
-- Ten items is a small sample. Read this as "no disagreements found", not "100% accurate".
-
-**Results**
-
-| Run | Questions | Hit rate | Full recall | MRR | Correct | Incorrect | Not found | Supported |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| dev | 100 | 0.57 | 0.46 | 0.40 | 31% | 32% | 37% | 33% |
-| held-out | 50 | 0.56 | 0.52 | 0.42 | 30% | 34% | 36% | 34% |
-
-The held-out numbers match the dev numbers, so the dev set was not flattering the baseline (with 50 questions, one question is 2 points).
-
-By question type (accuracy, dev / held-out): domain-relevant 30% / 18%, metrics-generated 24% / 35%, novel-generated 38% / 38%. Metrics-generated questions have the most wrong answers on dev (42% incorrect). Domain-relevant questions have the most abstentions (45% on dev) and the lowest retrieval hit rate (0.39 on dev).
-
-Failure types (dev / held-out): gold page missed 39 / 19, correct 27 / 12, right page but wrong answer 20 / 9, right page but the model abstained 10 / 7, correct without the gold page 4 / 3.
-
-When the gold page was retrieved, the answer was correct 47% of the time on dev (27 of 57 questions). When it was missed, it was correct 9% of the time (4 of 43), and 27 of those 43 were abstentions, which is the behaviour I want.
-
-**What failed and why**
-
-- **Retrieval is the biggest problem.** The gold page was missed for about 4 questions in 10. Reasons seen: acronyms that the filing never uses ("PPNE" for property, plant and equipment, net), and numbers-heavy statement pages that embed weakly.
-- **A page hit is not a chunk hit.** Roughly 13 of the 20 dev questions with the right page and a wrong answer were ratio questions where the page was retrieved but the chunk holding a needed number (COGS, capex, dividends) was not.
-- **Wrong column or units.** Block FY2020: the model read $2,131,050 thousand as millions.
-- **Incomplete answers.** PepsiCo: gave $4.2B per facility instead of the $8.4B total.
-- **Ranking.** In several hand-graded items the answer chunk was in the top 5 but ranked last.
-- **The model abstains in its own words**, not the exact phrase "not found" (see judge limits).
-
-**Judge fixes (start of Phase C)**
-
-- **Abstentions in other words (fixed).** `not_found` used to be detected by the exact phrase, so answers like "Therefore, it is not possible to determine..." were judged on content. On dev, 1 was marked `correct` (Amcor gross margin) and 4 `incorrect`; on held-out, 2 `incorrect`. `is_not_found` now also checks the last two sentences for conclusion phrases ("the answer is not found", "not possible to determine", "cannot be calculated"). It looks only at the end, so an answer that mentions a missing detail and then gives a number is not an abstention (tested on real answers). The saved verdicts were recomputed with `scripts/rescore_abstentions.py`, without calling the LLM again, so the judge prompt stayed frozen and the 10/10 unseen check still applies. The numbers above are the corrected ones. Before the fix: dev 32 / 36 / 32, held-out 30 / 38 / 32.
-- **Not changed, on purpose.** Editing the judge prompt would invalidate the unseen check and need a full re-judge. One miss is known: Coca-Cola 0.0146 against a gold of 0.01, which should be correct after rounding to the gold's precision. It costs at most 1 point. Netflix (5,466,312 against a gold of $5,466M in millions) I first thought was too strict. The question asks for millions and the answer gave the thousands figure with no conversion, so `incorrect` is right.
-- **Soft abstentions stay as they are.** One held-out answer (3M quick ratio) says the quick ratio "is not explicitly mentioned" and then talks about liquidity. It is judged on content, as `incorrect`.
-- 4 dev and 3 held-out answers were correct without the gold page (`ok_without_gold_page`). From the judge's reasons on the dev ones, they seem to come from another page with the same figures (not yet checked by hand). Stricter accuracy (correct and gold page retrieved) is 27% on dev.
-
-**What I learned**
-
-- Hit rate, accuracy and faithfulness measure different things, and a result needs all three. Retrieval hit is 0.57 but accuracy is 31%, and faithfulness is only 33%.
-- A held-out set is only honest if it is run once. I did not change anything after seeing it.
-- A judge is a model too and needs its own check against human grades.
-- Page numbers come in four forms (see `docs/notes.md`). Only `page_index` is used for comparison.
-
-**Next:** Phase C (retrieval upgrades), one change at a time. The judge fixes are done, so the baseline above is the comparison point.
-
-### Phase C: Retrieval upgrades (days 6-12)
-
-*In progress.* Done: judge fixes (abstention detection), BM25 and hybrid search, cross-encoder reranker. Search stays **inside the known filing** (the question's `doc_name` is given) so every technique is compared with the Phase B baseline on the same setup.
-
-**Neither hybrid search nor a general-purpose reranker beat the dense baseline.**
-
-Retrieval only, dev set (100 questions), top 5. Accuracy and faithfulness were not run, and the held-out set has not been used, so these rows are not in the headline table above.
-
-| Technique | Config | Hit@5 | Full recall | MRR |
-| --- | --- | --- | --- | --- |
-| **Dense (baseline)** | bge-small-en-v1.5 | **0.57** | **0.46** | **0.40** |
-| BM25 | plain tokens | 0.24 | 0.23 | 0.17 |
-| BM25 | stopwords removed | 0.32 | 0.30 | 0.23 |
-| Hybrid (RRF) | 1:1, plain tokens | 0.38 | 0.34 | 0.26 |
-| Hybrid (RRF) | 1:1, stopwords removed | 0.53 | 0.44 | 0.37 |
-| Rerank | dense top 30, bge-reranker-base | 0.51 | 0.45 | 0.27 |
-| Rerank | hybrid 3:1 top 30, bge-reranker-base | 0.50 | 0.43 | 0.27 |
-| Rerank merged with dense (RRF) | dense top 30, equal weights | 0.54 | 0.46 | 0.38 |
-
-How deep the gold page sits (share of questions with a gold page in the top N chunks):
-
-| Retriever | top 5 | top 10 | top 20 | top 30 | top 50 |
-| --- | --- | --- | --- | --- | --- |
-| dense | 0.57 | 0.64 | 0.74 | 0.81 | 0.86 |
-| BM25 | 0.32 | 0.41 | 0.59 | 0.62 | 0.71 |
-| hybrid 1:1 | 0.53 | 0.65 | 0.74 | 0.79 | 0.84 |
-| hybrid 2:1 (dense:BM25) | 0.54 | 0.68 | 0.78 | 0.82 | 0.86 |
-| hybrid 3:1 | 0.55 | 0.70 | 0.79 | 0.82 | 0.86 |
-
-**What happened**
-
-- BM25 alone is much weaker than dense. Removing stopwords helped, but did not close the gap.
-- Weighted hybrid (weights 1, 2 and 3 were tried) never beat dense at top 5. It was a few questions ahead at top 10 and 20, and level by top 30.
-- The reranker moved the first correct result lower (MRR 0.40 to 0.27). Against dense, per question, it gained 8 and lost 14. Merging its order with the dense order gained 4 and lost 7.
-- On 100 questions, differences of a few points can be luck. The safe reading is "no gain shown", not "proven worse". The drops for BM25 alone and in reranker MRR are large.
-- Reranking took about 1 second per question; dense, BM25 and hybrid search take a small fraction of that.
-
-**Possible reasons (hypotheses, not tested)**
-
-- BM25 matches exact words only. The filings often word things differently from the questions ("capital expenditure" and "Purchases of property, plant and equipment"), and an acronym such as PPNE may not appear in the filing at all. Long questions also carry many words that match irrelevant chunks.
-- The reranker is a general-purpose model, and many gold pages are financial tables. It may prefer prose about a topic over the table with the number. Checked and ruled out: reversed scores and truncated inputs.
-
-**Decision:** keep dense retrieval.
-
-**Chunk size sweep** (dense, dev, top 5, retrieval only; overlap kept at 20% of size)
-
-| Size / overlap (characters) | Chunks (64 filings) | Over 512 tokens | Hit@5 | Full recall | MRR |
-| --- | --- | --- | --- | --- | --- |
-| 500 / 100 | 84,075 | 0 | 0.52 | 0.45 | 0.40 |
-| **1,000 / 200 (baseline)** | 43,240 | 11 | **0.57** | 0.46 | **0.40** |
-| 1,500 / 300 | 30,504 | 128 (0.4%) | 0.57 | 0.47 | 0.38 |
-| 2,000 / 400 | 23,947 | 1,092 (4.6%) | 0.56 | 0.45 | 0.38 |
-
-- No size beat the baseline. Against it, per question: 500 gained 5 and lost 10, 1,500 gained 7 and lost 7, 2,000 gained 6 and lost 7.
-- Differences this small on 100 questions can be luck. Only 500 characters looks somewhat worse.
-- The embedding model reads at most 512 tokens and silently ignores the rest. This affects few chunks, up to 4.6% at 2,000 characters.
-- Larger sizes put more text in front of the LLM at the same top 5. Answer accuracy was **not** measured, so the sweep says nothing about it.
-- **Decision:** keep 1,000 / 200. Reproduce with `scripts/chunk_sweep.py`.
-
-Remaining plan, one change at a time:
-
-1. Table-aware chunking, compared against 1,000 / 200.
-2. **Last step: corpus-wide search.** Stop giving the filing: search all filings, then add metadata filtering (company, year, form type) and document routing. This is the realistic task, and the baseline numbers will drop. It is reported as new rows (baseline corpus-wide, then each fix), not as a change to the in-filing rows above.
-
-### Phase D: Agent (days 13-19)
-
-*Not started.*
-
-### Phase E: Polish (days 20-28)
-
-*Not started.*
+| **Dense (baseline)** | bge-small-en-v1.5, 1,000 / 200 chars | **0.57** | 0.46 | **0.40** | kept |
+| BM25 | stopwords removed | 0.32 | 0.30 | 0.23 | much weaker (plain tokens: 0.24) |
+| Hybrid RRF | dense + BM25, 1:1 | 0.53 | 0.44 | 0.37 | no gain; 3:1 reaches 0.55 at top 5, ahead only at top 10-20 |
+| Cross-encoder rerank | dense top 30, bge-reranker-base | 0.51 | 0.45 | 0.27 | worse: gained 8, lost 14 questions |
+| Rerank + dense (RRF) | merged orders | 0.54 | 0.46 | 0.38 | no gain: gained 4, lost 7 |
+| Chunk size | 500 / 100 | 0.52 | 0.45 | 0.40 | somewhat worse |
+| Chunk size | 1,500 / 300 | 0.57 | 0.47 | 0.38 | no gain |
+| Chunk size | 2,000 / 400 | 0.56 | 0.45 | 0.38 | no gain; 4.6% of chunks exceed 512 tokens |
+| PDF extraction | PyMuPDF layout text, rows as "label \| value" | 0.59 | 0.49 | 0.43 | +2 questions (gained 5, lost 3), within noise; not adopted yet |
+| Form-type cue | 10-Q / 10-K / 8-K words, hard or soft (corpus-wide) | 0.55 | 0.44 | 0.37 | no effect |
+| Form-type cue + 10-K default | hard / soft (corpus-wide) | 0.53 / 0.54 | 0.43 / 0.44 | 0.36 / 0.37 | worse |
+| Latest filing when no year | corpus-wide | 0.55 | 0.45 | 0.38 | gained 1, lost 1; off by default |
+
+Prompt experiment (corpus-wide, dev, judged): labelling each excerpt with its filing (`[3M 10-K, fiscal 2022,
+page 42]`) left accuracy at 32% but moved answers from "not found" (40% to 35%) to wrong (28% to 33%). Not adopted.
+
+## Installation and quick start
+
+Requirements: Python 3.14, [uv](https://docs.astral.sh/uv/), and [Ollama](https://ollama.com) running locally
+(`qwen3:8b` is about 5 GB). Run commands from the repository root; data paths are relative to it.
+
+```bash
+git clone https://github.com/ShrishailPatil-3657/sec-rag-analyst.git
+cd sec-rag-analyst
+uv sync
+
+# FinanceBench questions and PDFs (not redistributed here)
+git clone https://github.com/patronus-ai/financebench.git data/financebench
+
+# local LLM
+ollama pull qwen3:8b
+
+# extract, chunk and embed one filing, then ask a question about it
+uv run python scripts/extract_pages.py LOCKHEEDMARTIN_2021_10K
+uv run python scripts/chunk_pages.py LOCKHEEDMARTIN_2021_10K
+uv run python scripts/ask.py "What is Lockheed Martin's FY2021 net working capital?" LOCKHEEDMARTIN_2021_10K --chunks
+```
+
+The embedding model (`BAAI/bge-small-en-v1.5`) downloads on first use. `--chunks` prints the retrieved excerpts.
+
+Run the checks:
+
+```bash
+uv run ruff check . && uv run ruff format --check . && uv run pytest
+```
+
+Unit tests need neither the dataset, the models nor Ollama; the two tests that read FinanceBench files are skipped
+when `data/financebench` is absent.
+
+## Example
+
+FinanceBench question `financebench_id_03031` (dev split), from the stored baseline run
+`20261117-125715-dev` (in-filing search over `LOCKHEEDMARTIN_2021_10K`):
+
+> **Question:** What is Lockheed Martin's FY2021 net working capital? Define net working capital as total current
+> assets less total current liabilities. Answer in USD millions. Respond to the question by assuming the
+> perspective of an investment analyst who can only use the details shown within the balance sheet.
+>
+> **Answer:** Lockheed Martin's FY2021 net working capital is calculated as total current assets ($19,815 million)
+> less total current liabilities ($13,997 million), resulting in $5,818 million (page 68).
+>
+> **Pages given to the model:** 68, 77, 69, 40, 67 (PDF page numbers, 1-based). **Gold:** $5,818, page 68.
+> **Judge:** correct, evidence in context.
+
+Most answers are not this clean: see [Limitations](#limitations-and-failure-analysis).
+
+## Reproducing the benchmark
+
+```bash
+# 1. prepare every filing used by the questions (pages, chunks, embeddings into data/processed/)
+uv run python scripts/prep_corpus.py dev
+uv run python scripts/prep_corpus.py held_out
+
+# 2. baseline: retrieve, answer and save one line per question (resumable with --resume RUN_FILE)
+uv run python scripts/run_eval.py dev
+uv run python scripts/judge_run.py data/processed/runs/<run_id>.jsonl
+uv run python scripts/report.py data/processed/runs/<run_id>.judged.jsonl
+
+# 3. retrieval ablations (retrieval only, no LLM)
+uv run python scripts/run_eval.py dev --no-llm --retriever bm25
+uv run python scripts/run_eval.py dev --no-llm --retriever hybrid --weights 3,1
+uv run python scripts/run_eval.py dev --no-llm --rerank 30 [--merge]
+uv run python scripts/candidate_recall.py dev
+uv run python scripts/chunk_sweep.py 500,100 1000,200 1500,300 2000,400
+uv run python scripts/extraction_compare.py
+
+# 4. corpus-wide search: filter rows (retrieval only), then answer accuracy
+uv run python scripts/corpus_eval.py dev
+uv run python scripts/run_eval.py dev --corpus [--label-filings]
+```
+
+The split in `data/eval/split.json` is fixed; do not regenerate it. Answers can differ slightly between runs and
+Ollama versions even at temperature 0 (about ±3 questions on dev were observed); see
+[docs/evaluation.md](docs/evaluation.md).
+
+## Repository structure
+
+```
+src/sec_rag_analyst/
+  prep.py        PDF -> pages (pypdf or PyMuPDF layout) -> chunks
+  retrieval.py   embedding model, per-filing index, dense search
+  hybrid.py      BM25, dense ranking, Reciprocal Rank Fusion
+  rerank.py      cross-encoder reranking
+  corpus.py      corpus-wide index and metadata filter (company, year, form type)
+  generation.py  prompt construction and the Ollama call
+  judge.py       LLM judge and rule-based abstention detection
+  metrics.py     Hit@k, full recall, MRR
+  split.py       stratified dev / held-out split
+scripts/         command-line entry points: data prep, ask, eval runs, judge, reports
+tests/           unit tests (pytest)
+data/eval/       fixed split and human grades (see data/eval/README.md)
+docs/            experiment log, evaluation setup, judge, error analysis, concepts
+```
+
+## Limitations and failure analysis
+
+- **Retrieval misses 4 in 10 gold pages.** Statement tables embed weakly, questions use different words than the
+  filing ("capital expenditure" vs "Purchases of property, plant and equipment"), and boilerplate pages crowd
+  the top 5.
+- **A page hit is not a chunk hit.** Ratio questions often get the right page but not the chunk with one of the
+  needed numbers.
+- **Fixed-size chunking cuts tables** and separates numbers from their row labels.
+- **Generation errors:** wrong column or units (thousands read as millions), components instead of the total,
+  and confident answers from fragments that should have been "not found".
+- **Judge limits:** a local 8B model judging the same model family, calibrated on 22 human-graded items in total;
+  one known rounding miss. Citation correctness is not scored.
+- **Small benchmark:** 50 held-out questions, so one question is 2 points. Corpus-wide search covers the 84
+  filings that have questions, not all 368 PDFs, and the company aliases were collected from dev questions.
+- **Not production code:** a CLI and batch scripts, an in-memory index, no service layer.
+
+Details and per-question cases: [docs/error-analysis.md](docs/error-analysis.md).
+
+## Future work
+
+Not implemented; candidates driven by the failures above:
+
+- Structure-aware chunking that keeps table rows with their labels, built on the PyMuPDF layout text.
+- Query rewriting for concept and acronym questions, and multi-step retrieval for ratio questions that need
+  numbers from several statements.
+- A calculator tool so arithmetic is not left to the 8B model.
+- Citation checking (does the cited page contain the stated value) and a stronger, independent judge.
+- A final run with a larger hosted model to separate model capacity from retrieval quality.
+
+## References and dataset attribution
+
+- **FinanceBench:** Islam, P., Kannappan, A., Kiela, D., Qian, R., Scherrer, N., Vidgen, B. *FinanceBench: A New
+  Benchmark for Financial Question Answering.* arXiv:2311.11944, 2023. Data from
+  [patronus-ai/financebench](https://github.com/patronus-ai/financebench), used under its terms and not
+  redistributed in this repository.
+- **Embeddings and reranker:** [BAAI/bge-small-en-v1.5](https://huggingface.co/BAAI/bge-small-en-v1.5),
+  [BAAI/bge-reranker-base](https://huggingface.co/BAAI/bge-reranker-base) via sentence-transformers.
+- **Generator and judge:** Qwen3 8B served by [Ollama](https://ollama.com).
+- **BM25:** [rank-bm25](https://github.com/dorianbrown/rank_bm25). **RRF:** Cormack, Clarke and Büttcher,
+  *Reciprocal Rank Fusion outperforms Condorcet and individual Rank Learning Methods*, SIGIR 2009.
+- **PDF parsing:** [pypdf](https://github.com/py-pdf/pypdf), [PyMuPDF](https://github.com/pymupdf/PyMuPDF).

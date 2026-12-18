@@ -1,16 +1,114 @@
 # Experiment log
 
 Every experiment in order, including the ones that did not help. One change per entry. The README tables are
-built from this log, and the end-of-project write-up uses it as source material.
+built from this log.
 
 Each entry: date, what changed and why, the command, the numbers, what was gained and lost per question,
-and what still fails. Phase A to the chunk size sweep are recorded in the README "Phase notes"; this log
-starts at corpus-wide search.
+and what still fails. Unless stated otherwise, numbers are on the **dev** split (100 questions), and the
+held-out split (50 questions) is used once per stage. With 100 questions one question is 1 point; with 50 it
+is 2 points. Differences of a few points are within noise.
+
+Earlier experiments (baseline, judge fixes, BM25 / hybrid, reranker, chunk size) are in section 1. Section 2
+starts at text extraction and corpus-wide search. Hand analysis of the baseline is in
+[error-analysis.md](error-analysis.md).
 
 Metrics (retrieval only, top 5): **hit** = share of questions with at least one gold page in the top 5;
 **full recall** = all gold pages in the top 5; **MRR** = 1 / rank of the first gold page, averaged.
 
+Answer metrics (LLM judge, see [judge.md](judge.md)): **correct / wrong (incorrect) / not found** add up to
+100%. **Supported** (also "evidence in context") = the judge found that the retrieved excerpts contain enough
+evidence to derive the *gold* answer. It is a context-sufficiency measure, not a check that the generated answer
+is faithful to the excerpts.
+
 ---
+
+# 1. In-filing experiments (the question's filing is given)
+
+## 2026-11-17 / 11-24 · Baseline
+
+Fixed 1,000-character chunks with 200 overlap (pypdf text), `BAAI/bge-small-en-v1.5` dense retrieval, top 5,
+`qwen3:8b` via Ollama at temperature 0. Judged with the frozen LLM judge (see [judge.md](judge.md)). Runs
+`20261117-125715-dev` and `20261124-224241-held_out` (held-out run once).
+
+| Run | Questions | Hit@5 | Full recall | MRR | Correct | Incorrect | Not found | Supported |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| dev | 100 | 0.57 | 0.46 | 0.40 | 31% | 32% | 37% | 33% |
+| held-out | 50 | 0.56 | 0.52 | 0.42 | 30% | 34% | 36% | 34% |
+
+- By question type (accuracy, dev / held-out): domain-relevant 30% / 18%, metrics-generated 24% / 35%,
+  novel-generated 38% / 38%. Metrics-generated has the most wrong answers on dev (42% incorrect);
+  domain-relevant has the most abstentions (45% on dev) and the lowest hit rate (0.39 on dev).
+- Failure types (dev / held-out): gold page missed 39 / 19, correct 27 / 12, right page but wrong answer 20 / 9,
+  right page but abstained 10 / 7, correct without the gold page 4 / 3.
+- When the gold page was retrieved, the answer was correct 47% of the time on dev (27 of 57). When it was missed,
+  9% (4 of 43), and 27 of those 43 were abstentions.
+
+## 2026-11-25 · Judge fix: abstentions in other words
+
+`not_found` used to be detected by the exact phrase only, so answers such as "Therefore, it is not possible to
+determine..." were judged on content. `is_not_found` now also checks the last two sentences for conclusion
+phrases. Saved verdicts were recomputed with `scripts/rescore_abstentions.py` (no new LLM calls; judge prompt
+unchanged). The baseline numbers above are the corrected ones. Before the fix: dev 32 / 36 / 32 and held-out
+30 / 38 / 32 (correct / incorrect / not found). Details in [judge.md](judge.md).
+
+## 2026-11-25 / 11-27 · BM25, hybrid (RRF) and cross-encoder reranking
+
+Retrieval only, dev, top 5. `uv run python scripts/run_eval.py dev --no-llm --retriever ...`
+
+| Technique | Config | Hit@5 | Full recall | MRR |
+| --- | --- | --- | --- | --- |
+| **Dense (baseline)** | bge-small-en-v1.5 | **0.57** | **0.46** | **0.40** |
+| BM25 | plain tokens | 0.24 | 0.23 | 0.17 |
+| BM25 | stopwords removed | 0.32 | 0.30 | 0.23 |
+| Hybrid (RRF) | 1:1, plain tokens | 0.38 | 0.34 | 0.26 |
+| Hybrid (RRF) | 1:1, stopwords removed | 0.53 | 0.44 | 0.37 |
+| Rerank | dense top 30, bge-reranker-base | 0.51 | 0.45 | 0.27 |
+| Rerank | hybrid 3:1 top 30, bge-reranker-base | 0.50 | 0.43 | 0.27 |
+| Rerank merged with dense (RRF) | dense top 30, equal weights | 0.54 | 0.46 | 0.38 |
+
+Share of questions with a gold page in the top N chunks (`scripts/candidate_recall.py dev`):
+
+| Retriever | top 5 | top 10 | top 20 | top 30 | top 50 |
+| --- | --- | --- | --- | --- | --- |
+| dense | 0.57 | 0.64 | 0.74 | 0.81 | 0.86 |
+| BM25 | 0.32 | 0.41 | 0.59 | 0.62 | 0.71 |
+| hybrid 1:1 | 0.53 | 0.65 | 0.74 | 0.79 | 0.84 |
+| hybrid 2:1 (dense:BM25) | 0.54 | 0.68 | 0.78 | 0.82 | 0.86 |
+| hybrid 3:1 | 0.55 | 0.70 | 0.79 | 0.82 | 0.86 |
+
+**Findings**
+- BM25 alone is much weaker than dense. Removing stopwords helped but did not close the gap.
+- Weighted hybrid never beat dense at top 5. It was a few questions ahead at top 10 and 20, level by top 30.
+- The reranker moved the first correct result lower (MRR 0.40 to 0.27). Per question against dense it gained 8
+  and lost 14; merged with the dense order it gained 4 and lost 7.
+- Reranking took about 1 second per question (not benchmarked formally); the other retrievers take a fraction of that.
+- Untested hypotheses: BM25 suffers from vocabulary mismatch ("capital expenditure" vs "Purchases of property,
+  plant and equipment") and acronyms absent from the filing; the general-purpose reranker may prefer prose about
+  a topic over the table holding the number. Checked and ruled out: reversed scores and truncated inputs.
+
+**Decision:** keep dense retrieval.
+
+## 2026-11-27 / 11-28 · Chunk size sweep
+
+Dense, dev, top 5, retrieval only, overlap 20% of size. `uv run python scripts/chunk_sweep.py 500,100 1000,200 1500,300 2000,400`
+
+| Size / overlap (characters) | Chunks (64 filings) | Over 512 tokens | Hit@5 | Full recall | MRR |
+| --- | --- | --- | --- | --- | --- |
+| 500 / 100 | 84,075 | 0 | 0.52 | 0.45 | 0.40 |
+| **1,000 / 200 (baseline)** | 43,240 | 11 | **0.57** | 0.46 | **0.40** |
+| 1,500 / 300 | 30,504 | 128 (0.4%) | 0.57 | 0.47 | 0.38 |
+| 2,000 / 400 | 23,947 | 1,092 (4.6%) | 0.56 | 0.45 | 0.38 |
+
+- No size beat the baseline. Per question against it: 500 gained 5 / lost 10, 1,500 gained 7 / lost 7,
+  2,000 gained 6 / lost 7. Only 500 looks somewhat worse.
+- bge-small reads at most 512 tokens and silently truncates the rest (up to 4.6% of chunks at 2,000 characters).
+- Answer accuracy was not measured for this sweep.
+
+**Decision:** keep 1,000 / 200.
+
+---
+
+# 2. Text extraction and corpus-wide search
 
 ## 2026-12-12 · Text extraction: pypdf vs PyMuPDF layout text (in-filing)
 
@@ -29,7 +127,7 @@ corpus-wide entries below still use pypdf text. Answer accuracy not measured.
 
 ## 2026-12-12 · Corpus-wide search: baseline and company + year filter
 
-**Why:** Earlier phases told the retriever which filing to search. A real user does not. This measures how
+**Why:** The experiments above told the retriever which filing to search. A real user does not. This measures how
 much is lost when the system must find the filing itself, and how much a rule-based metadata filter
 (company name or alias, latest year mentioned) wins back.
 
@@ -57,14 +155,14 @@ Dev split (100 questions). `uv run python scripts/corpus_eval.py dev`
 | Verizon retirees "as of FY 2021 ... in 2024" | Latest year (2024, a forecast) had no filing, so the year was dropped entirely |
 | J&J discontinued segment | Same-year sibling: Q2 earnings release outranked the 8-K |
 
-- My hypothesis before looking ("mostly sibling filings") was wrong: only 1 of 5 was.
+- The hypothesis before looking ("mostly sibling filings") was wrong: only 1 of 5 was.
 
 ## 2026-12-12 · Fix 1: short fiscal years ("FY22" → 2022)
 
 **Change:** in `pick_filings`, also read two digits after "FY" (optional space, any case) as 20xx. A bare two-digit
 number is not a year ("18%" stays a percentage). Tests in `tests/test_corpus.py`.
 **Why general, not dev-tuned:** 10 of all 150 FinanceBench questions write the year this way.
-**Prediction (owner):** AMD questions 1 and 2 come back, hit 0.54. **Result: exactly that.**
+**Prediction (author, before the run):** AMD questions 1 and 2 come back, hit 0.54. **Result: exactly that.**
 
 | Row | Hit | Full recall | MRR | Right filing in top 5 | Gained / lost vs in_filing |
 | --- | --- | --- | --- | --- | --- |
@@ -114,7 +212,7 @@ year, search only that company's filings from its latest `doc_period`. Not appli
 named year with no filing is not replaced. New eval row `latest_default`; `company_year` is unchanged.
 **Why:** the 3M dividend question names no year, and its answer is in 3M's newest filing. Users who give no
 year usually mean "now". (The alternative, asking the user which year, cannot be scored on single-turn
-FinanceBench; planned for the Phase D agent as query rewriting.)
+FinanceBench; left for a future agent with query rewriting.)
 
 | Row | Hit | Full recall | MRR | Right filing in top 5 | Filter kept gold | Lost vs in_filing |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -132,7 +230,7 @@ FinanceBench; planned for the Phase D agent as query rewriting.)
 **Reading:** no net gain on dev. "Latest" is a fair guess for current-state questions, but wrong when the
 question points elsewhere: a named form type ("10K report") or a history word ("historically"). This is the
 form-type problem again, now seen in 3 dev questions (J&J, Pfizer, Best Buy).
-**Decision:** pending (owner). Held-out not run for this change.
+**Status:** not adopted; `latest_if_no_year` defaults to off. Held-out not run for this change.
 
 **Noticed, not fixed:** "Q22023" (quarter + year with no space) is not read as 2023, because the full-year
 regex requires no digit just before "2023". It happened not to matter here.
@@ -166,9 +264,8 @@ top of company_year, four rows:
 - Soft loses less than hard when the guess is wrong, which is the expected trade-off, now measured.
 - The 2 remaining lost questions (3M: no year; J&J: date only) have no cue, so no form rule can reach them.
 
-**Decision:** pending (owner). Recommendation: keep the code with every switch off. On dev, choosing between
+**Status:** not adopted; the code is kept with every switch off. On dev, choosing between
 filings is nearly solved (0.55 vs a 0.57 ceiling); the larger gaps are the ceiling itself and the answer stage.
-Owner gave no prediction for this run.
 
 ## 2026-12-15 · Corpus-wide answer accuracy (option A: prompt unchanged)
 
@@ -176,9 +273,9 @@ Owner gave no prediction for this run.
 latest-filing switches off). Prompt, model (qwen3:8b), judge and top 5 unchanged. Checked before the run:
 retrieval-only reproduces in-filing 0.57 and corpus-wide 0.55.
 **Baseline to compare (in-filing, dev):** 31% correct, 32% wrong, 37% not found (run 20261117-125715-dev,
-after the abstention fix). Correction: before the run, Claude quoted 32 / 36 / 32, which are the numbers from
-*before* the abstention fix (a stale report.txt). The prediction below was made against those.
-**Owner's prediction:** 28-30% correct, 38% wrong, 32-34% not found. Reason given: when the right chunk is
+after the abstention fix). Correction: the comparison numbers quoted before the run were 32 / 36 / 32, which are from *before* the
+abstention fix (a stale report.txt). The prediction below was made against those.
+**Author's prediction (before the run):** 28-30% correct, 38% wrong, 32-34% not found. Reason given: when the right chunk is
 missing, accuracy suffers more than the hit rate shows.
 
 **Result** (run 20261215-153228-dev-corpus, judged with the same frozen judge):
@@ -187,7 +284,7 @@ missing, accuracy suffers more than the hit rate shows.
 | --- | --- | --- | --- | --- | --- |
 | In-filing (right filing given) | 0.57 | 31% | 32% | 37% | 33% |
 | Corpus-wide, company + year filter | 0.55 | **32%** | **28%** | **40%** | 33% |
-| Owner's prediction | | 28-30% | 38% | 32-34% | |
+| Author's prediction | | 28-30% | 38% | 32-34% | |
 
 **Per question:** 92 of 100 verdicts unchanged. Of the 8 that changed:
 - **3 are noise.** Same 5 chunks in both runs, but the model worded its answer differently and the verdict
@@ -202,7 +299,7 @@ missing, accuracy suffers more than the hit rate shows.
   measurable in correct answers on dev.
 - **Mixed filings make the model abstain rather than guess.** Wrong answers fell (32 → 28) and "not found" rose
   (37 → 40). With conflicting excerpts the model said "not found", the behaviour the project prefers to a guess.
-  The owner's prediction expected more wrong answers; the model reacted with abstentions instead.
+  The prediction expected more wrong answers; the model reacted with abstentions instead.
 - **Run-to-run noise exists.** With identical chunks and temperature 0, 14 of 79 answers were worded
   differently and 3 verdicts flipped. Likely cause: qwen3:8b was re-pulled on 2026-12-01 (after the baseline run),
   and/or an Ollama update. Differences of about ±3 questions on dev are not evidence of anything.
@@ -214,7 +311,7 @@ especially on the 20 dev questions whose top 5 mixes filings.
 
 ## 2026-12-15 · Option B: label each excerpt with its filing
 
-**Owner's prediction:** 33% correct (option A: 32 / 28 / 40). Made before the run.
+**Author's prediction (before the run):** 33% correct (option A: 32 / 28 / 40). Made before the run.
 
 **Change:** `run_eval.py --corpus --label-filings`. Each excerpt is labelled `[3M 10-K, fiscal 2022, page 42]`
 (`filing_label` in `generation.py`), and the rules say the excerpts may come from several filings and to use the
@@ -225,7 +322,7 @@ Run 20261215-162312-dev-corpus-labels.
 | --- | --- | --- | --- | --- |
 | A: page labels only | 32% | 28% | 40% | 33% |
 | **B: filing labels** | **32%** | **33%** | **35%** | 34% |
-| Owner's prediction | 33% | | | |
+| Author's prediction | 33% | | | |
 
 **On the 20 questions whose top 5 mixes filings** (the target): A 9 correct / 1 wrong / 10 not found;
 B 8 / 3 / 9. No help; slightly worse (JPMorgan Q2 2022 and MGM FY2022 became wrong).
