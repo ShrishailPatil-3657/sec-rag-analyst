@@ -1,15 +1,13 @@
 [project]
 name = "sec-rag-analyst"
 version = "0.1.0"
-description = "Add your description here"
+description = "Retrieval-augmented QA over SEC filings with page-level citations, evaluated on FinanceBench"
 readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
-    "cryptography>=50.0.2",
-    "edgartools>=5.61.0",
+    "cryptography>=50.0.2",  # pypdf needs it to open AES-encrypted PDFs
     "pymupdf>=2.2",
     "pypdf>=6.21.2",
-    "python-dotenv>=1.2.4",
     "rank-bm25>=0.2.2",
     "sentence-transformers>=6.2.0",
 ]
@@ -26,3 +24,7 @@ dev = [
 
 [tool.ruff]
 line-length = 120
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["data: needs the local FinanceBench checkout under data/financebench (skipped when absent)"]

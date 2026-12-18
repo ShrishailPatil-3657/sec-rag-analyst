@@ -1,15 +1,23 @@
-# Python-generated files
+# Python
 __pycache__/
 *.py[oc]
 build/
 dist/
 wheels/
 *.egg-info
+.venv
+.pytest_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+
+# Data: the FinanceBench checkout, PDFs, extracted pages, chunks, embeddings and run files are
+# generated or downloaded locally. Only the evaluation split and hand grades are tracked.
 data/*
 !data/eval/
-.env
 
-# Virtual environments
-.venv
+# Secrets and local settings
+.env
+.env.*
+
 # macOS
 .DS_Store
