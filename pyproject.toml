@@ -3,6 +3,8 @@ name = "sec-rag-analyst"
 version = "0.1.0"
 description = "Retrieval-augmented QA over SEC filings with page-level citations, evaluated on FinanceBench"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.14"
 dependencies = [
     "cryptography>=50.0.2",  # pypdf needs it to open AES-encrypted PDFs

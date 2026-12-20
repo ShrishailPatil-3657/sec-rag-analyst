@@ -242,3 +242,9 @@ Not implemented; candidates driven by the failures above:
 - **BM25:** [rank-bm25](https://github.com/dorianbrown/rank_bm25). **RRF:** Cormack, Clarke and Büttcher,
   *Reciprocal Rank Fusion outperforms Condorcet and individual Rank Learning Methods*, SIGIR 2009.
 - **PDF parsing:** [pypdf](https://github.com/py-pdf/pypdf), [PyMuPDF](https://github.com/pymupdf/PyMuPDF).
+
+## License
+
+The code in this repository is released under the [MIT License](LICENSE). FinanceBench data, the models and the
+libraries listed above keep their own licenses. In particular, PyMuPDF is AGPL-3.0, which applies when the
+layout-aware extraction path that uses it is redistributed.
