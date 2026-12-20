@@ -62,24 +62,35 @@ def extract_pages_layout(doc_name: str) -> list[dict]:
     ]
 
 
+def window(text: str, chunk_size: int = CHUNK_SIZE, overlap: int = OVERLAP) -> list[tuple[int, str]]:
+    """Cut text into fixed-size character windows that overlap by `overlap` characters.
+
+    Returns (number, piece) pairs. The number counts every window, including the short ones that are dropped,
+    so numbers can skip.
+    """
+    if not 0 <= overlap < chunk_size:
+        raise ValueError(f"overlap must be in [0, chunk_size), got overlap={overlap}, chunk_size={chunk_size}")
+    step = chunk_size - overlap
+    # shorter pieces are dropped (a tail already inside the previous chunk); capped so a large overlap
+    # does not also drop short pages, which would change two things at once in a chunk-size sweep
+    min_length = min(overlap, OVERLAP)
+    pieces = []
+    for number, start in enumerate(range(0, len(text), step)):
+        piece = text[start : start + chunk_size]
+        if len(piece.strip()) < min_length:
+            continue
+        pieces.append((number, piece))
+    return pieces
+
+
 def make_chunks(doc_name: str, pages: list[dict], chunk_size: int = CHUNK_SIZE, overlap: int = OVERLAP) -> list[dict]:
     """Cut each page into fixed-size character windows that overlap by `overlap` characters.
 
     Chunks never cross a page boundary, so every chunk carries exactly one page_index / page_number.
     """
-    if not 0 <= overlap < chunk_size:
-        raise ValueError(f"overlap must be in [0, chunk_size), got overlap={overlap}, chunk_size={chunk_size}")
     chunks = []
-    step = chunk_size - overlap
-    # shorter pieces are dropped (a tail already inside the previous chunk); capped so a large overlap
-    # does not also drop short pages, which would change two things at once in a chunk-size sweep
-    min_length = min(overlap, OVERLAP)
     for page in pages:
-        text = page["text"]
-        for number, start in enumerate(range(0, len(text), step)):
-            piece = text[start : start + chunk_size]
-            if len(piece.strip()) < min_length:
-                continue
+        for number, piece in window(page["text"], chunk_size, overlap):
             chunks.append(
                 {
                     "chunk_id": f"{doc_name}_p{page['page_index']}_c{number}",
@@ -88,6 +99,100 @@ def make_chunks(doc_name: str, pages: list[dict], chunk_size: int = CHUNK_SIZE, 
                     "page_number": page["page_number"],
                     "chunk_number": number,
                     "text": piece,
+                }
+            )
+    return chunks
+
+
+# ---- Table-aware chunking (work in progress) ---------------------------------------------------------------
+# After clean_layout_text, a table row contains " | " and a prose line does not.
+
+
+def is_table_line(line: str) -> bool:
+    """True for a table row. Plain string test, no regex."""
+    return " | " in line
+
+
+def split_blocks(text: str) -> list[tuple[str, list[str]]]:
+    """Group the lines of one page into consecutive blocks: ("prose", lines) or ("table", lines).
+
+    Example: "a\nb | 1\nc | 2\nd" -> [("prose", ["a"]), ("table", ["b | 1", "c | 2"]), ("prose", ["d"])]
+    Empty text -> []. A run of just one table-looking line is not a table (nothing would be left after its
+    header row), so it counts as prose and joins the prose around it.
+    """
+    blocks: list[tuple[str, list[str]]] = []
+    for line in text.splitlines():
+        kind = "table" if is_table_line(line) else "prose"
+        if blocks and blocks[-1][0] == kind:
+            blocks[-1][1].append(line)  # same kind as the block we are in: extend it
+        else:
+            blocks.append((kind, [line]))  # kind changed (or first line): start a new block
+    merged: list[tuple[str, list[str]]] = []
+    for kind, lines in blocks:
+        if kind == "table" and len(lines) == 1:
+            kind = "prose"
+        if merged and merged[-1][0] == kind == "prose":
+            merged[-1][1].extend(lines)
+        else:
+            merged.append((kind, lines))
+    return merged
+
+
+def pack_table(header: list[str], rows: list[str], chunk_size: int = CHUNK_SIZE) -> list[str]:
+    """Pack table rows into chunk texts. Every chunk starts with the header lines and holds whole rows only.
+
+    A chunk is closed before a row would push its length past chunk_size. A row that is too long on its own
+    still gets its own chunk (never cut a row). No rows -> [].
+    """
+    chunks = []
+    current = list(header)
+    rows_in_current = 0
+    for row in rows:
+        if rows_in_current > 0 and len("\n".join(current + [row])) > chunk_size:
+            chunks.append("\n".join(current))  # the row does not fit: close this chunk
+            current = list(header)  # and start the next one with the header again
+            rows_in_current = 0
+        current.append(row)
+        rows_in_current += 1
+    if rows_in_current > 0:  # the header alone is never a chunk
+        chunks.append("\n".join(current))
+    return chunks
+
+
+def make_table_chunks(
+    doc_name: str, pages: list[dict], chunk_size: int = CHUNK_SIZE, overlap: int = OVERLAP
+) -> list[dict]:
+    """Like make_chunks, but table rows are never cut and every table chunk repeats the table header.
+
+    Prose blocks use window() as before. For a table block the header is the last prose line before it (if
+    there is one) plus the table's first row; the remaining rows go through pack_table.
+    chunk_number counts 0, 1, 2... per page, so chunk_ids are unique. Dict keys are the same as make_chunks.
+    """
+    chunks = []
+    for page in pages:
+        blocks = split_blocks(page["text"])
+        texts = []  # chunk texts of this page, in reading order
+        for position, (kind, lines) in enumerate(blocks):
+            if kind == "prose":
+                block_text = "\n".join(lines)
+                if len(block_text) <= chunk_size:
+                    texts.append(block_text)  # window() would drop a short block as if it were a tail
+                else:
+                    texts.extend(piece for _, piece in window(block_text, chunk_size, overlap))
+                continue
+            header = [lines[0]]
+            if position > 0:  # the block before a table is always prose: its last line is the table's title
+                header.insert(0, blocks[position - 1][1][-1])
+            texts.extend(pack_table(header, lines[1:], chunk_size))
+        for number, text in enumerate(texts):
+            chunks.append(
+                {
+                    "chunk_id": f"{doc_name}_p{page['page_index']}_c{number}",
+                    "doc_name": doc_name,
+                    "page_index": page["page_index"],
+                    "page_number": page["page_number"],
+                    "chunk_number": number,
+                    "text": text,
                 }
             )
     return chunks

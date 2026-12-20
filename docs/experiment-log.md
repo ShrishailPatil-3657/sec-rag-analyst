@@ -341,3 +341,36 @@ the same, and verdicts moved from "not found" to answers: A 23 / 27 / 30, B 24 /
 
 **Decision (recommended):** keep option A (no labels) as the default; keep `--label-filings` as a switch.
 Filing labels may still be needed for clear citations in the demo, where the judge is not the measure.
+
+## 2026-12-20 · Table-aware chunking on layout text (in-filing)
+
+**Change:** `make_table_chunks` in `prep.py`, on the same PyMuPDF layout pages as the extraction entry above.
+A line with " | " is a table row; two or more consecutive rows form a table block, anything else is prose.
+Prose uses the 1,000 / 200 window as before. A table block is packed row by row up to 1,000 characters, never
+cutting a row, and every table chunk starts with a header: the last prose line before the table (its title)
+plus the table's first row (usually the column years). Search, model, top 5 and the dev split are unchanged.
+`uv run python scripts/table_chunk_compare.py`, compared with `extract-layout-dev.jsonl` (layout text, fixed
+1,000 / 200 chunks).
+
+**First attempt was invalid (kept for the record):** hit 0.26, gained 3, lost 36. A check of coverage found 446
+of 4,772 lines of one filing (Lockheed 2021) in no chunk. Cause: a one-row "table" left no rows after its header
+row and vanished, and short prose blocks were dropped by the tail rule of `window()`. Both fixed, two tests added
+(a one-line table counts as prose; no page line is lost). After the fix, 26 of 17,615 lines in four filings are
+not found whole, all very long lines cut at a window boundary, as with fixed chunks.
+
+| Chunking (layout text) | Hit | Full recall | MRR | Chunks / median length |
+| --- | --- | --- | --- | --- |
+| Fixed 1,000 / 200 | 0.59 | 0.49 | 0.43 | 43,111 / 1,000 chars |
+| Table-aware | 0.48 | 0.38 | 0.32 | 63,368 / 624 chars |
+
+Gained 3, lost 14 questions (gained 00494 00724 10136; lost 00566 00684 01482 01488 01936 02024 02049 04103
+04171 06655 08286 10285 00299 00591).
+
+**Reading:** clearly worse, by more than noise. Lost cases are mostly statement questions (Verizon balance sheet,
+Boeing balance sheet, Amazon income statement): the gold page fell out of the top 5. Two things changed at once:
+table boundaries and chunk length (47% more chunks, median 624 characters instead of 1,000), so this run cannot
+separate them. Hypotheses, not tested: shorter chunks carry less context, and a repeated title line makes the
+chunks of different tables look alike. Wrapped row labels (no " | " on the first line) also split tables.
+
+**Status:** not adopted; code and tests kept, not used by any pipeline. Answer accuracy not measured. A fair
+next test would pad chunks to a similar length, or add the header only to the retrieval text.
