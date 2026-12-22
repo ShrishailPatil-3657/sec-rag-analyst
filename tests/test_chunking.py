@@ -41,7 +41,7 @@ def test_invalid_overlap_is_rejected():
 
 # ---- table-aware chunking ---------------------------------------------------------------------------------
 
-from sec_rag_analyst.prep import is_table_line, make_table_chunks, pack_table, split_blocks
+from sec_rag_analyst.prep import context_lines, is_table_line, make_table_chunks, pack_table, split_blocks
 
 HEADER = ["Years Ended December 31", "(Millions) | 2018 | 2017"]
 ROWS = [f"Row number {i} | {i * 10} | {i * 11}" for i in range(12)]
@@ -135,3 +135,26 @@ def test_table_chunks_lose_no_line():
     joined = "\n".join(c["text"] for c in chunks)
     for line in text.splitlines():
         assert line in joined, line
+
+
+def test_context_lines_takes_last_lines_that_fit():
+    lines = ["a" * 12, "b" * 88, "c" * 21, "d" * 8]
+    assert context_lines(lines, 300) == lines
+    assert context_lines(lines, 30) == lines[-2:]  # 21 + 1 + 8 = 30 fits, adding the 88-char line does not
+    assert context_lines(lines, 0) == lines[-1:]  # version 1: last line only
+
+
+def test_context_lines_keeps_last_line_even_if_too_long():
+    assert context_lines(["short", "x" * 500], 100) == ["x" * 500]
+    assert context_lines([], 100) == []
+
+
+def test_table_chunks_v2_header_has_title_and_intro():
+    intro = ["Note 7. Debt", "Debt obligations as of December 31, 2022 and 2021 are as follows:", "Interest"]
+    text = "\n".join(intro + ["At December 31, | 2022 | 2021"] + ROWS)
+    v1 = make_table_chunks("T_2020_10K", [_page(text)], chunk_size=300, overlap=50)
+    v2 = make_table_chunks("T_2020_10K", [_page(text)], chunk_size=300, overlap=50, context_chars=300)
+    assert all(c["text"].startswith("Interest\nAt December 31") for c in v1 if "Row number" in c["text"])
+    for c in v2:
+        if "Row number" in c["text"]:
+            assert c["text"].splitlines()[:4] == intro + ["At December 31, | 2022 | 2021"]

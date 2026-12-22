@@ -96,7 +96,8 @@ a few points on 100 questions are within noise. Full entries, commands and per-q
 | Chunk size | 1,500 / 300 | 0.57 | 0.47 | 0.38 | no gain |
 | Chunk size | 2,000 / 400 | 0.56 | 0.45 | 0.38 | no gain; 4.6% of chunks exceed 512 tokens |
 | PDF extraction | PyMuPDF layout text, rows as "label \| value" | 0.59 | 0.49 | 0.43 | +2 questions (gained 5, lost 3), within noise; not adopted yet |
-| Table-aware chunking | layout text, whole rows, header repeated in each table chunk | 0.48 | 0.38 | 0.32 | worse than fixed chunks on layout text (gained 3, lost 14); chunks also got shorter; not adopted |
+| Table-aware chunking v1 | layout text, whole rows, last prose line + first row repeated per table chunk | 0.48 | 0.38 | 0.32 | worse than fixed chunks (gained 3, lost 14): the table's title and intro sentence were cut off; not adopted |
+| Table-aware chunking v2 | same, but 300 characters of prose before the table kept with it | 0.54 | 0.47 | 0.37 | better than v1, still below fixed chunks (gained 3, lost 8); not adopted |
 | Form-type cue | 10-Q / 10-K / 8-K words, hard or soft (corpus-wide) | 0.55 | 0.44 | 0.37 | no effect |
 | Form-type cue + 10-K default | hard / soft (corpus-wide) | 0.53 / 0.54 | 0.43 / 0.44 | 0.36 / 0.37 | worse |
 | Latest filing when no year | corpus-wide | 0.55 | 0.45 | 0.38 | gained 1, lost 1; off by default |

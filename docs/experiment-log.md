@@ -374,3 +374,32 @@ chunks of different tables look alike. Wrapped row labels (no " | " on the first
 
 **Status:** not adopted; code and tests kept, not used by any pipeline. Answer accuracy not measured. A fair
 next test would pad chunks to a similar length, or add the header only to the retrieval text.
+
+## 2026-12-22 · Table-aware chunking v2: title and intro sentence kept with the table (in-filing)
+
+**Change:** v1 (above) kept only the last prose line before a table, which cut the title and intro sentence
+("Note 7. Debt / Outstanding long-term debt obligations as of December 31, 2022 and 2021 are as follows:") away
+from the numbers. v2 starts every table chunk with up to 300 characters of the prose just before the table
+(`context_lines`), then the table's first row, then whole rows packed to 1,000 characters. The 300 was fixed before
+the run and not tuned. `uv run python scripts/table_chunk_compare.py v2`, same layout pages, same dev split, same
+baseline (`extract-layout-dev.jsonl`).
+
+| Chunking (layout text) | Hit | Full recall | MRR | Chunks |
+| --- | --- | --- | --- | --- |
+| Fixed 1,000 / 200 | **0.59** | 0.49 | 0.43 | 43,111 |
+| Table-aware v1 (last prose line) | 0.48 | 0.38 | 0.32 | 63,368 |
+| Table-aware v2 (300 chars of prose) | 0.54 | 0.47 | 0.37 | not counted |
+
+Gained 3, lost 8 against fixed chunks (gained 00494 04302 10136; lost 00299 01482 01488 02024 02416 02419 04103
+06655).
+
+**Reading:** the diagnosis from v1 held for the cases it was based on: Verizon balance-sheet debt (00566), Boeing
+balance sheet (10285) and Amazon (08286) are no longer lost, and v2 recovers 6 of the 14 v1 losses' worth of
+ground (0.48 to 0.54). It still does not beat plain fixed chunks (0.54 vs 0.59, 8 lost vs 3 gained). Two new
+losses (02416, 02419) appeared that v1 did not have. The remaining misses include ratio questions that need
+several pages (General Mills 04103, Amazon 06655), which no chunking of a single table can fix.
+
+**Status:** not adopted. Fixed 1,000 / 200 chunks stay as the baseline. Code and tests are kept, off by default.
+No further tuning: three chunking changes (size sweep, v1, v2) have now each failed to beat the baseline by more
+than noise, and the larger gaps are elsewhere (the answer stage, multi-page questions). Answer accuracy was not
+measured for either table variant.

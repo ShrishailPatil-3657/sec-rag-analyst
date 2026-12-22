@@ -159,13 +159,37 @@ def pack_table(header: list[str], rows: list[str], chunk_size: int = CHUNK_SIZE)
     return chunks
 
 
+def context_lines(prose_lines: list[str], max_chars: int) -> list[str]:
+    """The last lines of a prose block, in their original order, that fit in max_chars (newlines counted).
+
+    Always keeps at least the last line, even if it is longer than max_chars. max_chars <= 0 -> last line only.
+    Example: lines of 12, 88, 21 and 8 characters with max_chars=300 -> all four; with max_chars=30 -> the last two.
+    """
+    if not prose_lines:
+        return []
+    kept = [prose_lines[-1]]
+    used = len(prose_lines[-1])
+    for line in reversed(prose_lines[:-1]):
+        if used + 1 + len(line) > max_chars:
+            break
+        kept.insert(0, line)
+        used += 1 + len(line)
+    return kept
+
+
 def make_table_chunks(
-    doc_name: str, pages: list[dict], chunk_size: int = CHUNK_SIZE, overlap: int = OVERLAP
+    doc_name: str,
+    pages: list[dict],
+    chunk_size: int = CHUNK_SIZE,
+    overlap: int = OVERLAP,
+    context_chars: int = 0,
 ) -> list[dict]:
     """Like make_chunks, but table rows are never cut and every table chunk repeats the table header.
 
-    Prose blocks use window() as before. For a table block the header is the last prose line before it (if
-    there is one) plus the table's first row; the remaining rows go through pack_table.
+    Prose blocks use window() as before. For a table block the header is the prose just before it (its title and
+    intro sentence) plus the table's first row; the remaining rows go through pack_table. The prose part is the
+    last line only when context_chars is 0 (version 1), or as many of the last lines as fit in context_chars
+    characters (version 2, tried with 300), so the words a question matches travel with the numbers.
     chunk_number counts 0, 1, 2... per page, so chunk_ids are unique. Dict keys are the same as make_chunks.
     """
     chunks = []
@@ -181,8 +205,8 @@ def make_table_chunks(
                     texts.extend(piece for _, piece in window(block_text, chunk_size, overlap))
                 continue
             header = [lines[0]]
-            if position > 0:  # the block before a table is always prose: its last line is the table's title
-                header.insert(0, blocks[position - 1][1][-1])
+            if position > 0:  # the block before a table is always prose: its last lines are the title and intro
+                header = context_lines(blocks[position - 1][1], context_chars) + header
             texts.extend(pack_table(header, lines[1:], chunk_size))
         for number, text in enumerate(texts):
             chunks.append(
