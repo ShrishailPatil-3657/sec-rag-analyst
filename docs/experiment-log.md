@@ -388,15 +388,15 @@ baseline (`extract-layout-dev.jsonl`).
 | --- | --- | --- | --- | --- |
 | Fixed 1,000 / 200 | **0.59** | 0.49 | 0.43 | 43,111 |
 | Table-aware v1 (last prose line) | 0.48 | 0.38 | 0.32 | 63,368 |
-| Table-aware v2 (300 chars of prose) | 0.54 | 0.47 | 0.37 | not counted |
+| Table-aware v2 (300 chars of prose) | 0.54 | 0.47 | 0.37 | 63,592 |
 
 Gained 3, lost 8 against fixed chunks (gained 00494 04302 10136; lost 00299 01482 01488 02024 02416 02419 04103
 06655).
 
 **Reading:** the diagnosis from v1 held for the cases it was based on: Verizon balance-sheet debt (00566), Boeing
-balance sheet (10285) and Amazon (08286) are no longer lost, and v2 recovers 6 of the 14 v1 losses' worth of
-ground (0.48 to 0.54). It still does not beat plain fixed chunks (0.54 vs 0.59, 8 lost vs 3 gained). Two new
-losses (02416, 02419) appeared that v1 did not have. The remaining misses include ratio questions that need
+balance sheet (10285) and Amazon (08286) are no longer lost. Of the 14 questions v1 lost, v2 recovers 8 and
+still loses 6 (00299 01482 01488 02024 04103 06655); it also loses 2 new ones (02416, 02419). Net: 0.48 to 0.54.
+It still does not beat plain fixed chunks (0.54 vs 0.59, 8 lost vs 3 gained). The remaining misses include ratio questions that need
 several pages (General Mills 04103, Amazon 06655), which no chunking of a single table can fix.
 
 **Status:** not adopted. Fixed 1,000 / 200 chunks stay as the baseline. Code and tests are kept, off by default.
