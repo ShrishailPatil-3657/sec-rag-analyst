@@ -403,3 +403,82 @@ several pages (General Mills 04103, Amazon 06655), which no chunking of a single
 No further tuning: three chunking changes (size sweep, v1, v2) have now each failed to beat the baseline by more
 than noise, and the larger gaps are elsewhere (the answer stage, multi-page questions). Answer accuracy was not
 measured for either table variant.
+
+## 2026-12-28 · Double-check: significance, BM25 tokenizer, and published results
+
+Why: every retrieval upgrade tied with or lost to plain dense search, so this entry checks whether that is a
+mistake in our setup or a property of the benchmark. No pipeline changed.
+
+### 1. Which differences are bigger than chance?
+
+`uv run python scripts/significance.py`. Paired over the same 100 dev questions: exact two-sided sign test on the
+questions where the runs disagree, and a bootstrap 95% interval for the hit-rate difference. The dense baseline's
+own interval is **0.47 to 0.67**: with 100 questions, one hit rate is only known to about ±10 points.
+
+| Comparison (Hit@5) | Base | New | Gained / lost | p | 95% CI of difference |
+| --- | --- | --- | --- | --- | --- |
+| BM25 vs dense | 0.57 | 0.32 | 9 / 34 | <0.001 | −0.37 to −0.13 |
+| Hybrid RRF 1:1 vs dense | 0.57 | 0.53 | 11 / 15 | 0.56 | −0.14 to +0.06 |
+| Rerank (dense top 30) vs dense | 0.57 | 0.51 | 8 / 14 | 0.29 | −0.15 to +0.03 |
+| Chunks 500 / 100 vs 1,000 / 200 | 0.57 | 0.52 | 5 / 10 | 0.30 | −0.12 to +0.03 |
+| PyMuPDF layout text vs pypdf | 0.57 | 0.59 | 5 / 3 | 0.73 | −0.03 to +0.08 |
+| Table-aware v1 vs fixed (layout) | 0.59 | 0.48 | 3 / 14 | 0.013 | −0.19 to −0.03 |
+| Table-aware v2 vs fixed (layout) | 0.59 | 0.54 | 3 / 8 | 0.23 | −0.12 to +0.01 |
+| Corpus-wide, no filter vs company + year | 0.55 | 0.37 | 0 / 18 | <0.001 | −0.26 to −0.11 |
+
+Only three differences are clearly real: BM25 alone is worse, table-aware v1 is worse, and the company + year
+filter is better than no filter. Every other row, including the reranker, hybrid and layout text, is within noise:
+"no gain" is the honest reading, not "worse".
+
+### 2. Was BM25 weak because of our tokenizer?
+
+`uv run --with nltk python scripts/bm25_check.py` (nltk only for this diagnostic).
+
+| BM25 variant (in-filing, dev) | Hit@5 | Full recall | MRR |
+| --- | --- | --- | --- |
+| Ours: lowercase, stopwords removed | 0.32 | 0.30 | 0.23 |
+| + Porter stemming ("increased" = "increase") | 0.37 | 0.33 | 0.25 |
+| + stemming, numbers kept whole ("1,577" one token) | **0.42** | 0.34 | 0.28 |
+| Hybrid RRF 1:1, dense + this BM25 | **0.58** | 0.48 | 0.42 |
+| Hybrid RRF 3:1, dense + this BM25 | 0.55 | 0.45 | 0.40 |
+
+- Partly yes: our BM25 was under-built, and a better tokenizer adds 10 points. It is still far below dense.
+- With the better BM25, hybrid 1:1 reaches 0.58 against dense 0.57: a tie (gained 13, lost 12), no longer a loss.
+  The two retrievers find different questions, but fusing them does not net out ahead.
+- Vocabulary gap, measured: of a question's content words (stemmed, company name and digits removed), a median of
+  only **32%** appear on its gold page, and for 72% of questions fewer than half do. Questions use analyst words
+  ("capital intensive", "DPO"), filings use line-item words. That is why keyword search is weak here and why
+  dense search, which matches meaning, holds up.
+- Dense reproduced exactly (0.57, gained 0 / lost 0 against the stored run), so the setup is stable.
+
+### 3. What published work found on FinanceBench
+
+Different metrics, models and splits, so these are directions, not numbers to compare one to one.
+
+- **financial-rag-lab** (github.com/ikram4748/financial-rag-lab, 150 FinanceBench questions, 45 configurations,
+  bge-small, chosen on 50 dev questions, reported on 100): "Dense beat BM25, hybrid and reranking everywhere";
+  hybrid with a bge-reranker-base recovered only part of the loss and stayed below dense. Company + year scope was
+  the best scope; structure-aware chunking helped a little on average, but the best test configuration used page
+  chunks. HyDE (search with an LLM-written hypothetical answer) was the one large gain: recall@5 44% to 60%,
+  accuracy 47% to 61% (95% CI +5 to +23).
+- **"RAG Components Are Not Independently Rankable"** (DocInsights 2026, full factorial over 5 benchmarks):
+  adding BM25 (RRF) to a neural retriever lowered claim recall on FinanceBench by about 6 points, and no retriever
+  improved under any chunker there; it helped on MultiHop-RAG, QMSum and TAT-QA. On FinanceBench, chunker changes
+  were within about ±3 points. Rerankers helped everywhere, but these were recent ones (GTE, Qwen3, Nemotron
+  rerankers: +4 to +11 points on FinanceBench), not bge-reranker-base.
+- **kmuhwati/financebench-rag-retrieval** (GitHub): over all 84 filings, routing to the company's filings and a
+  learned reranker with finance features (numeric density was its strongest signal) were what moved recall@5;
+  RRF fusion alone did not surface the right page.
+
+### Reading
+
+- Our results match published work on this benchmark: dense beats BM25 and hybrid, chunking changes move little,
+  and filtering to the right company and year is the one retrieval change that clearly helps.
+- Two things we did were weaker than they could be: the BM25 tokenizer (fixed above: hybrid becomes a tie), and
+  the reranker model (bge-reranker-base, 2023). Published gains came from newer rerankers, so our reranker result
+  says "this model does not help", not "reranking does not help".
+- Not tried yet, and supported by an observed failure (the 32% word overlap): **HyDE**, which targets exactly the
+  vocabulary gap. A newer reranker is the second candidate.
+
+**Status:** diagnostics only; no pipeline changed. The README table keeps the original BM25 and hybrid rows and
+adds the two tokenizer rows.

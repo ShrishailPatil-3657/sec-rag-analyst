@@ -82,7 +82,9 @@ dev failures, which partly explains the larger held-out gap to the in-filing cei
 ## Retrieval experiments and ablations
 
 All rows: dev split, top 5, retrieval only unless noted; one change at a time against the baseline. Differences of
-a few points on 100 questions are within noise. Full entries, commands and per-question gains/losses are in
+a few points on 100 questions are within noise: the baseline's own 95% interval is 0.47 to 0.67, and only
+BM25 alone, table-aware chunking v1 and the company + year filter differ from their baselines by more than chance
+(paired sign test, `scripts/significance.py`). Full entries, commands and per-question gains/losses are in
 [docs/experiment-log.md](docs/experiment-log.md).
 
 | Technique | Config | Hit@5 | Full recall | MRR | Outcome |
@@ -90,6 +92,8 @@ a few points on 100 questions are within noise. Full entries, commands and per-q
 | **Dense (baseline)** | bge-small-en-v1.5, 1,000 / 200 chars | **0.57** | 0.46 | **0.40** | kept |
 | BM25 | stopwords removed | 0.32 | 0.30 | 0.23 | much weaker (plain tokens: 0.24) |
 | Hybrid RRF | dense + BM25, 1:1 | 0.53 | 0.44 | 0.37 | no gain; 3:1 reaches 0.55 at top 5, ahead only at top 10-20 |
+| BM25, better tokenizer | Porter stemming, numbers kept whole | 0.42 | 0.34 | 0.28 | diagnostic: +10 points over our BM25, still well below dense |
+| Hybrid RRF, better BM25 | dense + stemmed BM25, 1:1 | 0.58 | 0.48 | 0.42 | a tie with dense (gained 13, lost 12), not a loss |
 | Cross-encoder rerank | dense top 30, bge-reranker-base | 0.51 | 0.45 | 0.27 | worse: gained 8, lost 14 questions |
 | Rerank + dense (RRF) | merged orders | 0.54 | 0.46 | 0.38 | no gain: gained 4, lost 7 |
 | Chunk size | 500 / 100 | 0.52 | 0.45 | 0.40 | somewhat worse |
