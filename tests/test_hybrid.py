@@ -1,14 +1,41 @@
-from sec_rag_analyst.hybrid import rrf, tokenize
+from sec_rag_analyst.hybrid import rrf, tokenize, tokenize_v1
 
 
-def test_tokenize():
-    assert tokenize("Purchases of property, plant & equipment (1,577)") == [
+def test_tokenize_v1():
+    assert tokenize_v1("Purchases of property, plant & equipment (1,577)") == [
         "purchases",
         "property",
         "plant",
         "equipment",
         "1",
         "577",
+    ]
+
+
+def test_tokenize_stems_words_and_keeps_numbers_whole():
+    assert tokenize("Purchases of property, plant & equipment (1,577)") == [
+        "purchas",
+        "properti",
+        "plant",
+        "equip",
+        "1577",
+    ]
+
+
+def test_tokenize_word_forms_match():
+    # the question and the filing use different forms of the same word
+    assert tokenize("purchased") == tokenize("purchases") == tokenize("purchasing")
+
+
+def test_tokenize_numbers():
+    assert tokenize("fiscal 2022. Revenue $3.5 billion, up 12%") == [
+        "fiscal",
+        "2022",
+        "revenu",
+        "3.5",
+        "billion",
+        "up",
+        "12",
     ]
 
 

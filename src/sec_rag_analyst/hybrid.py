@@ -6,6 +6,7 @@ All rankings here are lists of chunk positions (indexes into the filing's chunk 
 import re
 
 import numpy as np
+from nltk.stem import PorterStemmer
 from rank_bm25 import BM25Okapi
 
 from sec_rag_analyst.retrieval import QUERY_PREFIX, get_model
@@ -14,17 +15,27 @@ CANDIDATES = 50  # how deep each search looks before the lists are fused
 RRF_K = 60  # the usual constant in Reciprocal Rank Fusion
 
 
-TOKENIZER = "lowercase words and numbers, stopwords removed"  # logged in the run config
+TOKENIZER = "lowercase, stopwords removed, Porter stemming, numbers kept whole"  # logged in the run config
 STOPWORDS = set(
     "the a an of to in and or for on at by is are was were be been what which who whom how did does do has have had "  # noqa: SIM905 (a word string is easier to edit than a list)
     "as with from that this these those its it their there between during per into than then if not any all".split()
 )
+# A number ("1,577", "3.5") or a word. A number must start and end with a digit, so "2022." loses its full stop.
+TOKEN = re.compile(r"\d[\d,.]*\d|[a-z0-9]+")
+_stem = PorterStemmer().stem
 
 
 def tokenize(text: str) -> list[str]:
-    """Lowercase words and numbers, without very common words that match almost every chunk.
-    'Purchases of property, plant' -> ['purchases', 'property', 'plant'].
-    A number like 1,577 becomes two tokens ('1' and '577'). Good enough for a first version."""
+    """BM25 tokens: lowercase, very common words removed, each word cut to its stem, numbers kept whole.
+    'Purchases of property, plant & equipment (1,577)' -> ['purchas', 'properti', 'plant', 'equip', '1577'].
+    Stemming lets 'purchases' match 'purchased'; keeping 1,577 whole stops it matching every '1' and '577'.
+    Dev hit@5 for BM25 alone: 0.32 with tokenize_v1, 0.42 with this (docs/experiment-log.md, 2026-12-28)."""
+    return [_stem(w.replace(",", "")) for w in TOKEN.findall(text.lower()) if w not in STOPWORDS]
+
+
+def tokenize_v1(text: str) -> list[str]:
+    """The first tokenizer (runs before 2026-12-29): lowercase words and numbers, stopwords removed,
+    no stemming, and 1,577 split into '1' and '577'. Kept so the older BM25 runs can be reproduced."""
     return [w for w in re.findall(r"[a-z0-9]+", text.lower()) if w not in STOPWORDS]
 
 

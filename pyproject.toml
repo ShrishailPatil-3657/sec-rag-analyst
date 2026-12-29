@@ -8,6 +8,7 @@ license-files = ["LICENSE"]
 requires-python = ">=3.14"
 dependencies = [
     "cryptography>=50.0.2",  # pypdf needs it to open AES-encrypted PDFs
+    "nltk>=3.9",  # Porter stemmer for the BM25 tokenizer (no downloaded data needed)
     "pymupdf>=2.2",
     "pypdf>=6.21.2",
     "rank-bm25>=0.2.2",

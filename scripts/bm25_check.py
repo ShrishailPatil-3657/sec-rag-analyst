@@ -1,6 +1,6 @@
 """Was BM25 weak because of our tokenizer? Diagnostics only: no pipeline uses these variants.
 
-usage: uv run --with nltk python scripts/bm25_check.py   (nltk is not a project dependency)
+usage: uv run python scripts/bm25_check.py
 Dev split, inside the known filing, pypdf 1,000 / 200 chunks, top 5.
 1) BM25 with our tokenizer, + Porter stemming, + numbers kept whole ("1,577" one token).
 2) Vocabulary gap: share of a question's content words (stemmed, company name and digits removed) found on its
@@ -16,7 +16,7 @@ import numpy as np
 from nltk.stem import PorterStemmer
 from rank_bm25 import BM25Okapi
 
-from sec_rag_analyst.hybrid import STOPWORDS, dense_ranking, rrf, tokenize
+from sec_rag_analyst.hybrid import STOPWORDS, dense_ranking, rrf, tokenize_v1
 from sec_rag_analyst.metrics import gold_pages, retrieval_scores, summarize
 from sec_rag_analyst.retrieval import load_index
 
@@ -24,7 +24,7 @@ stem = PorterStemmer().stem
 
 
 def tok_stem(t):
-    return [stem(w) for w in tokenize(t)]
+    return [stem(w) for w in tokenize_v1(t)]
 
 
 def tok_stem_num(t):
@@ -39,7 +39,7 @@ qs = {
 }
 P = Path("data/processed")
 variants = {
-    "ours (lowercase, stopwords)": tokenize,
+    "ours (lowercase, stopwords)": tokenize_v1,
     "+ Porter stemming": tok_stem,
     "+ stemming, numbers whole": tok_stem_num,
 }

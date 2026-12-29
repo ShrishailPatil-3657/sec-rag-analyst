@@ -482,3 +482,20 @@ Different metrics, models and splits, so these are directions, not numbers to co
 
 **Status:** diagnostics only; no pipeline changed. The README table keeps the original BM25 and hybrid rows and
 adds the two tokenizer rows.
+
+## 2026-12-29 · Better BM25 tokenizer adopted as the default
+
+**Change:** `hybrid.tokenize` now does lowercase, stopword removal, Porter stemming (nltk, now a project
+dependency) and keeps numbers whole ("1,577" -> "1577"). The first tokenizer is kept as `tokenize_v1` so the older
+runs can be reproduced, and `scripts/bm25_check.py` uses it as its "ours" row.
+
+**Check:** the same numbers as the 2026-12-28 diagnostic, this time through the eval script
+(`run_eval.py dev --no-llm`, inside the known filing):
+
+| Run | Hit@5 | Full recall | MRR | File |
+| --- | --- | --- | --- | --- |
+| BM25 | 0.42 | 0.34 | 0.28 | `runs/20261229-182834-dev-bm25.jsonl` |
+| Hybrid RRF 1:1 | 0.58 | 0.48 | 0.42 | `runs/20261229-182852-dev-hybrid.jsonl` |
+
+**Decision:** dense stays the baseline retriever. Hybrid ties it (gained 13, lost 12, within noise), so the extra
+component is not justified. Every later BM25 or hybrid run uses the new tokenizer. Tests: 96 passed.
