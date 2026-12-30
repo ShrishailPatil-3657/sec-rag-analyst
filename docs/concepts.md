@@ -81,3 +81,12 @@ A table fails when its labels get separated from its numbers: the table is cut b
 comes out one value per line. A chunk that is mostly numbers also embeds weakly, so it ranks below prose about
 the same topic. Tables work when each row stays on one line with its label and the question uses the table's
 own words.
+
+## HyDE (hypothetical document embeddings)
+
+Dense search compares a question's vector with chunk vectors, but questions and filings are written differently:
+on dev, a median of 32% of a question's content words appear on its gold page. HyDE (Gao et al., arXiv
+2212.10496) asks an LLM to write passages that answer the question, embeds them as documents, and searches with
+the mean of those vectors and the question vector. The passages' facts may be wrong; they are used only to find
+pages, never as an answer. The costs are an LLM call per passage at query time, and drift when the LLM guesses the
+wrong topic. Implementation: `src/sec_rag_analyst/hyde.py`; experiment: `scripts/hyde_eval.py`.

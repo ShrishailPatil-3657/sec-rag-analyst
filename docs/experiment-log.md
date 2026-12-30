@@ -499,3 +499,50 @@ runs can be reproduced, and `scripts/bm25_check.py` uses it as its "ours" row.
 
 **Decision:** dense stays the baseline retriever. Hybrid ties it (gained 13, lost 12, within noise), so the extra
 component is not justified. Every later BM25 or hybrid run uses the new tokenizer. Tests: 96 passed.
+
+## 2026-12-29 · HyDE (hypothetical document embeddings)
+
+**Why:** the 2026-12-28 check found that a median of 32% of a question's content words appear on its gold page.
+HyDE targets that gap. The paper was read before implementing (Gao et al., arXiv 2212.10496, sections 3-4).
+
+**Setup (fixed before the run, as in the paper):** qwen3:8b writes 8 passages per question (temperature 0.7,
+seeds 1-8, max 512 tokens) with the prompt in `hyde.PROMPT`. Each passage is embedded as a document, the question
+as a query, and the search vector is the mean of the 9 vectors (paper eq. 8). Dev split, inside the known filing,
+pypdf 1,000 / 200 chunks, bge-small-en-v1.5, top 5. Run: `scripts/hyde_eval.py dev`.
+
+**Run problems:** two passages were aborted by Ollama with "token repeat limit reached" (sampling at 0.7 looped).
+A first run had also hung for 5 minutes on what was most likely the same thing. Fix: a 512-token cap (the embedding
+model reads no more) and a retry of the aborted passage with seed + 100. Both retries are in the run log.
+
+| Variant | Hit@5 | Full recall | MRR | vs dense: gained / lost | p |
+| --- | --- | --- | --- | --- | --- |
+| Dense baseline | 0.57 | 0.46 | 0.40 | | |
+| **8 passages + question (main)** | **0.82** | **0.74** | **0.59** | 31 / 6 | <0.001 |
+| 8 passages only | 0.79 | 0.72 | 0.58 | 29 / 7 | <0.001 |
+| 4 passages + question | 0.81 | 0.72 | 0.60 | 29 / 5 | <0.001 |
+| 1 passage + question | 0.74 | 0.65 | 0.56 | 18 / 1 | <0.001 |
+| 1 passage only | 0.70 | 0.64 | 0.52 | 25 / 12 | 0.047 |
+
+The variants come from the same cached passages (`data/processed/hyde/passages-dev.jsonl`); only the main
+config was declared in advance.
+
+By question type (main config): domain-relevant 0.39 -> 0.73, novel-generated 0.56 -> 0.85,
+metrics-generated 0.76 -> 0.88. The biggest gains are in the questions written in analyst language rather than
+line-item language.
+
+**Checks:**
+- With no passages, the HyDE code reproduces the dense baseline exactly (0.57), so the comparison is fair.
+- Leakage: of 52 questions whose gold answer holds a number (not a year, not in the question), a passage contained
+  that number in only 3. The passages' figures are almost always wrong (Corning working capital: passage $2.2B,
+  gold $831M; Best Buy operating cash flow: $10.1B vs $1.8B). The gain comes from wording: "current assets less
+  current liabilities", "net cash provided by operating activities".
+- Lost (6): 04103, 06655, 03473, 02987, 00585, 01912.
+
+**Cost:** 8 LLM calls per question, about 45-60 seconds locally. The 1-passage version keeps most of the gain
+(0.74) at about one-eighth of the cost.
+
+**Comparison:** financial-rag-lab reported HyDE raising FinanceBench recall@5 from 44% to 60%. Our gain is larger
+(+25 points). It is the same direction, with a different setup and metric.
+
+**Status:** best retrieval result so far, dev only. Next: confirm on held-out (not yet run) and measure answer
+accuracy end to end. Retrieval hits do not guarantee correct answers.

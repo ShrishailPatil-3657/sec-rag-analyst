@@ -58,14 +58,15 @@ def build_prompt(question: str, hits: list[dict], labels: dict[str, str] | None 
     return f"{rules}\n\nExcerpts:\n\n" + "\n\n".join(excerpts) + f"\n\nQuestion: {question}"
 
 
-def ask_ollama(prompt: str, model: str = MODEL) -> str:
-    """Send the prompt to the local Ollama server and return the reply text."""
+def ask_ollama(prompt: str, model: str = MODEL, options: dict | None = None) -> str:
+    """Send the prompt to the local Ollama server and return the reply text.
+    options: Ollama sampling options; the default {"temperature": 0} means same question, same answer."""
     body = json.dumps(
         {
             "model": model,
             "stream": False,
             "think": False,  # skip Qwen3's long reasoning so answers stay short
-            "options": {"temperature": 0},  # same question, same answer
+            "options": options if options is not None else {"temperature": 0},
             "messages": [{"role": "user", "content": prompt}],
         }
     ).encode()

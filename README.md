@@ -94,6 +94,7 @@ BM25 alone, table-aware chunking v1 and the company + year filter differ from th
 | Hybrid RRF | dense + BM25, 1:1 | 0.53 | 0.44 | 0.37 | no gain; 3:1 reaches 0.55 at top 5, ahead only at top 10-20 |
 | BM25, better tokenizer | Porter stemming, numbers kept whole | 0.42 | 0.34 | 0.28 | +10 points over the first BM25, still well below dense; now the default BM25 tokenizer |
 | Hybrid RRF, better BM25 | dense + stemmed BM25, 1:1 | 0.58 | 0.48 | 0.42 | a tie with dense (gained 13, lost 12), not a loss |
+| **HyDE** | 8 qwen3:8b passages + question, averaged (paper setup) | **0.82** | **0.74** | **0.59** | gained 31, lost 6 (p < 0.001); 1 passage + question: 0.74; dev only, held-out pending |
 | Cross-encoder rerank | dense top 30, bge-reranker-base | 0.51 | 0.45 | 0.27 | worse: gained 8, lost 14 questions |
 | Rerank + dense (RRF) | merged orders | 0.54 | 0.46 | 0.38 | no gain: gained 4, lost 7 |
 | Chunk size | 500 / 100 | 0.52 | 0.45 | 0.40 | somewhat worse |
