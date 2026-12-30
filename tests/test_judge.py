@@ -1,4 +1,4 @@
-from sec_rag_analyst.judge import build_judge_prompt, parse_judgement
+from sec_rag_analyst.judge import LONG_NUM_CTX, build_judge_prompt, judge_options, parse_judgement
 
 
 def test_parse_good_reply():
@@ -50,3 +50,8 @@ def test_is_not_found_other_words():
         "Operating cash flow was $5,000 million. Capex was not provided separately, so the ratio uses the total of $1,200 million. The ratio is 4.2. (page 52)"
     )
     assert not is_not_found("The exact figure is not stated in the text, but the table shows $1,577 million. (page 53)")
+
+
+def test_only_long_judge_prompts_get_a_bigger_context():
+    assert judge_options("x" * 8000) == {"temperature": 0}  # unchanged, so earlier judged runs stay comparable
+    assert judge_options("x" * 20000) == {"temperature": 0, "num_ctx": LONG_NUM_CTX}

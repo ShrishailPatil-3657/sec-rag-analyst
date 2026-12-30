@@ -63,11 +63,22 @@ else:
 print(f"writing to {out_path}  (to resume: --resume {out_path})", flush=True)
 
 todo = [qid for qid in ids if qid not in done]
+errors_in_a_row = 0
 with out_path.open("a") as f:
     for n, qid in enumerate(todo, start=1):
         q = questions[qid]
         start = time.time()
-        result = run_agent(q["question"], q["doc_name"], filing_label(filings[q["doc_name"]]), search)
+        error = None
+        try:
+            result = run_agent(q["question"], q["doc_name"], filing_label(filings[q["doc_name"]]), search)
+            errors_in_a_row = 0
+        except Exception as e:  # noqa: BLE001 - one bad question must not end a long run; it is saved with its error
+            error = f"{type(e).__name__}: {e}"[:300]
+            errors_in_a_row += 1
+            if errors_in_a_row == 3:
+                sys.exit(f"3 questions in a row failed, stopping (use --resume). Last error: {error}")
+            result = {"answer": "not found", "draft_answer": "not found", "evidence": [], "check": None}
+            result |= {"tool_rounds": 0, "check_retries": 0, "trace": []}
         # every page the agent saw, in the order it saw them (for retrieval scoring and for the judge)
         unique = {}
         for item in result["evidence"]:
@@ -90,6 +101,7 @@ with out_path.open("a") as f:
             "tool_rounds": result["tool_rounds"],
             "check_retries": result["check_retries"],
             "trace": result["trace"],
+            "error": error,
             "seconds": round(time.time() - start, 1),
         }
         f.write(json.dumps(row) + "\n")
@@ -107,4 +119,5 @@ if len(rows) - 1 == len(ids):
     draft_rows += [{**r, "answer": r["draft_answer"]} for r in rows[1:]]
     draft_path.write_text("\n".join(json.dumps(r) for r in draft_rows) + "\n")
     print(f"saved {out_path} and {draft_path.name}")
+    print("questions that failed with an error (counted as not found):", sum(bool(r.get("error")) for r in rows[1:]))
     print("gold page among the pages the agent saw:", summarize([r["scores"] for r in rows[1:]])["hit_rate"])

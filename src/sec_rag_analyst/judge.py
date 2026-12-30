@@ -7,6 +7,10 @@ import urllib.request
 from sec_rag_analyst.generation import MODEL, OLLAMA_URL
 
 VERDICTS = ("correct", "incorrect", "not_found")
+# The Ollama server's default window is 4,096 tokens, and longer prompts are cut silently. Five-chunk prompts fit
+# (at most about 8,000 characters). The agent can see far more text, so longer prompts ask for a bigger window.
+LONG_PROMPT_CHARS = 9000
+LONG_NUM_CTX = 16384
 
 # These rules come from hand grading 12 answers (see docs/judge.md).
 RULES = """You are grading an answer from a question-answering system over SEC filings.
@@ -67,6 +71,11 @@ def parse_judgement(text: str) -> dict:
         return {"verdict": "error", "supported": None, "reason": text[:200]}
 
 
+def judge_options(prompt: str) -> dict:
+    """Ollama options for a judge prompt: temperature 0, plus a bigger context window when the prompt is long."""
+    return {"temperature": 0} | ({"num_ctx": LONG_NUM_CTX} if len(prompt) > LONG_PROMPT_CHARS else {})
+
+
 def ask_judge(prompt: str, model: str = MODEL) -> dict:
     """Send the prompt to the local Ollama server and parse the JSON reply."""
     body = json.dumps(
@@ -75,7 +84,7 @@ def ask_judge(prompt: str, model: str = MODEL) -> dict:
             "stream": False,
             "think": False,
             "format": "json",  # ask Ollama to return valid JSON
-            "options": {"temperature": 0},
+            "options": judge_options(prompt),
             "messages": [{"role": "user", "content": prompt}],
         }
     ).encode()
