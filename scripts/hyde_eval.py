@@ -1,6 +1,6 @@
 """HyDE retrieval experiment on a question split, inside the known filing (pypdf 1,000 / 200 chunks, top 5).
 
-usage: uv run python scripts/hyde_eval.py dev
+usage: uv run python scripts/hyde_eval.py dev|held_out
 1) Writes N_PASSAGES hypothetical passages per question with the local model and caches them in
    data/processed/hyde/passages-<split>.jsonl (rerunning skips questions already cached).
 2) Scores the paper's setup (8 passages + the question, declared in advance as the main config) and cheaper
@@ -18,7 +18,10 @@ from sec_rag_analyst.metrics import gold_pages, retrieval_scores, summarize
 from sec_rag_analyst.retrieval import load_index
 
 TOP_K = 5
-BASELINES = {"dev": "sweep-1000-200-dev.jsonl"}  # the dense baseline run for each split
+BASELINES = {  # the dense baseline run for each split
+    "dev": "sweep-1000-200-dev.jsonl",
+    "held_out": "20261124-224241-held_out.jsonl",
+}
 if len(sys.argv) < 2 or sys.argv[1] not in BASELINES:
     sys.exit(__doc__)
 split_name = sys.argv[1]

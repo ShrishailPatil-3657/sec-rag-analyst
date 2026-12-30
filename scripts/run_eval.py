@@ -1,7 +1,8 @@
 """Run a question set through the pipeline and save one line per question.
 
-usage: uv run python scripts/run_eval.py quick [--no-llm] [--retriever dense|bm25|hybrid] [--weights 2,1] [--rerank DEPTH] [--merge] [--corpus [--label-filings]] [--resume RUN_FILE]
---retriever picks the search method (default dense, the baseline).
+usage: uv run python scripts/run_eval.py quick [--no-llm] [--retriever dense|bm25|hybrid|hyde] [--weights 2,1] [--rerank DEPTH] [--merge] [--corpus [--label-filings]] [--resume RUN_FILE]
+--retriever picks the search method (default dense, the baseline). hyde uses 8 passages + the question
+  (hyde.py), read from data/processed/hyde/passages-<split>.jsonl; missing ones are written and added there.
 --weights DENSE,BM25 sets the hybrid fusion weights (default 1,1).
 --rerank DEPTH reranks the top DEPTH candidates (dense or hybrid only) with the cross-encoder and keeps the top 5.
 --merge (with --rerank) fuses the first-stage order with the reranker order instead of using the reranker order alone.
@@ -22,6 +23,7 @@ from pathlib import Path
 from sec_rag_analyst.corpus import load_corpus, load_filings, pick_filings, search_corpus
 from sec_rag_analyst.generation import MODEL, ask_ollama, build_prompt, filing_label
 from sec_rag_analyst.hybrid import TOKENIZER, build_bm25, retrieve
+from sec_rag_analyst.hyde import hyde_ranking, hyde_vector, write_passages
 from sec_rag_analyst.metrics import gold_pages, retrieval_scores, summarize
 from sec_rag_analyst.prep import CHUNK_SIZE, OVERLAP
 from sec_rag_analyst.rerank import RERANKER_NAME, retrieve_reranked
@@ -50,6 +52,8 @@ if corpus:
     corpus_docs = sorted({q["doc_name"] for q in questions.values()})
     filings = load_filings(corpus_docs)
     corpus_chunks, corpus_vectors = load_corpus(corpus_docs)
+if retriever == "hyde" and rerank_depth:
+    sys.exit("--rerank does not work with --retriever hyde")
 if label_filings and not corpus:
     sys.exit("--label-filings needs --corpus")
 labels = {f["doc_name"]: filing_label(f) for f in filings} if label_filings else None
@@ -100,11 +104,29 @@ else:
     print(f"writing to {out_path}  (to resume after Ctrl+C: add --resume {out_path})", flush=True)
 
 bm25_cache = {}
+hyde_cache_path = Path(f"data/processed/hyde/passages-{split_name}.jsonl")
+hyde_cache = {}
+if retriever == "hyde" and hyde_cache_path.exists():
+    hyde_cache = {r["id"]: r["passages"] for r in map(json.loads, hyde_cache_path.read_text().splitlines())}
+
+
+def hyde_passages(q: dict) -> list[str]:
+    """The cached HyDE passages for a question; written (and cached) if missing."""
+    qid = q["financebench_id"]
+    if qid not in hyde_cache:
+        hyde_cache[qid] = write_passages(q["question"])
+        hyde_cache_path.parent.mkdir(parents=True, exist_ok=True)
+        with hyde_cache_path.open("a") as cache_file:
+            cache_file.write(json.dumps({"id": qid, "passages": hyde_cache[qid]}) + "\n")
+    return hyde_cache[qid]
 
 
 def retrieve_in_filing(q: dict) -> list[dict]:
     """Search only the question's own filing with the chosen retriever (the in-filing setup)."""
     chunks, vectors = load_index(q["doc_name"])
+    if retriever == "hyde":
+        order = hyde_ranking(hyde_vector(q["question"], hyde_passages(q)), vectors, n=TOP_K)
+        return [{**chunks[i], "rank": r} for r, i in enumerate(order, start=1)]
     if q["doc_name"] not in bm25_cache:  # build the keyword index once per filing
         bm25_cache[q["doc_name"]] = build_bm25(chunks)
     if rerank_depth:
