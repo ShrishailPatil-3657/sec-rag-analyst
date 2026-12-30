@@ -546,3 +546,29 @@ line-item language.
 
 **Status:** best retrieval result so far, dev only. Next: confirm on held-out (not yet run) and measure answer
 accuracy end to end. Retrieval hits do not guarantee correct answers.
+
+## 2026-12-29 · Newer reranker (bge-reranker-v2-m3), on dense and on HyDE candidates
+
+**Why:** the November reranker (bge-reranker-base, 2023) lowered hit rate. Published FinanceBench gains came from
+newer rerankers. Same setup as November: the top 30 candidates reranked, top 5 kept, max_length 512, dev split
+inside the known filing. HyDE candidates use the cached passages (no LLM calls). Run:
+`scripts/rerank_compare.py dev` -> `runs/rerank-compare-dev.json`.
+
+| First stage (gold page in its top 30) | No rerank | bge-reranker-base | bge-reranker-v2-m3 |
+| --- | --- | --- | --- |
+| Dense (0.81) | 0.57 | 0.51 (gained 8, lost 14, p = 0.29) | 0.64 (gained 12, lost 5, p = 0.14) |
+| HyDE (0.96) | **0.82** | 0.59 (gained 4, lost 27, p < 0.001) | 0.69 (gained 5, lost 18, p = 0.01) |
+
+Full recall / MRR: dense + v2-m3 0.57 / 0.43; HyDE + v2-m3 0.64 / 0.46; HyDE alone 0.74 / 0.59.
+
+**Reading:**
+- The dense + bge-reranker-base cell reproduces November's run exactly (0.51, 8 / 14), so the setups match.
+- The newer model is clearly better than the old one (0.64 vs 0.51 on the same candidates). Against dense alone
+  it is +7 points, but that is not significant on 100 questions.
+- On HyDE candidates both rerankers hurt. A likely reason (not separately tested): the reranker scores the
+  *original question* against each chunk, so it brings back the question-vs-filing wording gap that HyDE had
+  closed. HyDE already puts the gold page in the top 30 for 96% of questions, and its own order is better than
+  the reranker's.
+
+**Decision:** no reranker in the pipeline. Retrieval config going forward: HyDE (8 passages + question). The held-out
+confirmation of HyDE is still pending.

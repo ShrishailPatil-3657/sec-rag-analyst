@@ -10,25 +10,25 @@ from rank_bm25 import BM25Okapi
 
 from sec_rag_analyst.hybrid import bm25_ranking, dense_ranking, rrf
 
-RERANKER_NAME = "BAAI/bge-reranker-base"  # about 1 GB, downloaded the first time it is used
+RERANKER_NAME = "BAAI/bge-reranker-base"  # 2023, about 1 GB, downloaded the first time it is used
+NEW_RERANKER_NAME = "BAAI/bge-reranker-v2-m3"  # 2024, about 2.3 GB; compared in scripts/rerank_compare.py
 DEPTH = 30  # how many candidates the reranker sees
 
-_reranker = None
+_rerankers = {}
 
 
-def get_reranker():
-    """Load the cross-encoder on first use."""
-    global _reranker
-    if _reranker is None:
+def get_reranker(name: str = RERANKER_NAME):
+    """Load a cross-encoder on first use (each model once)."""
+    if name not in _rerankers:
         from sentence_transformers import CrossEncoder
 
-        _reranker = CrossEncoder(RERANKER_NAME, max_length=512)
-    return _reranker
+        _rerankers[name] = CrossEncoder(name, max_length=512)
+    return _rerankers[name]
 
 
-def cross_encoder_scores(pairs: list[tuple[str, str]]) -> list[float]:
-    """Score (question, chunk_text) pairs with the cross-encoder. Higher means more relevant."""
-    return get_reranker().predict(pairs, batch_size=16, show_progress_bar=False).tolist()
+def cross_encoder_scores(pairs: list[tuple[str, str]], name: str = RERANKER_NAME) -> list[float]:
+    """Score (question, chunk_text) pairs with a cross-encoder. Higher means more relevant."""
+    return get_reranker(name).predict(pairs, batch_size=16, show_progress_bar=False).tolist()
 
 
 def rerank(
