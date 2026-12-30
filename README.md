@@ -12,8 +12,16 @@ page-level citations or says "not found", plus an evaluation harness that measur
 - **Retrieval is the bottleneck.** On held-out questions the baseline retrieves a gold page for 56% of them and
   answers 30% correctly. On dev, answers were correct 47% of the time when the gold page was retrieved and 9%
   when it was not.
-- **Simple dense retrieval was not beaten.** BM25, hybrid search with Reciprocal Rank Fusion, a general-purpose
-  cross-encoder reranker and four chunk sizes all scored at or below the dense baseline on dev (Hit@5 0.57).
+- **HyDE helped on dev, but the retrieval gain did not hold on held-out.** Searching with hypothetical passages
+  written by the LLM raised dev Hit@5 from 0.57 to 0.82 and dev accuracy from 31% to 45% (gained 20 questions,
+  lost 6; p = 0.009). On held-out, Hit@5 went from 0.56 to 0.60, which is within noise. Held-out accuracy with HyDE
+  has not been measured yet.
+- **The agent did not beat the simpler pipeline.** A LangGraph agent with search, page-reading and calculator tools
+  reached 36-37% on dev, against 45% for HyDE without an agent (difference within noise).
+- **A self-check makes the system more careful, not more accurate.** Checking each HyDE answer against its cited
+  pages cut wrong answers from 35% to 24% on dev and cost 2 points of accuracy (45% to 43%).
+- **Most other retrieval changes did not beat dense search.** BM25, hybrid search with Reciprocal Rank Fusion, an
+  older cross-encoder reranker and other chunk sizes scored within noise of the dense baseline or below it.
 - **Year matters more than company in corpus-wide search.** Searching all 84 filings drops dev Hit@5 from 0.57 to
   0.37; a rule-based company + fiscal-year filter brings it back to 0.55 (held-out: 0.38 to 0.48 against a 0.56
   ceiling). Answer accuracy with the filter matched in-filing accuracy on dev (32% vs 31%).
@@ -64,6 +72,19 @@ sufficiency, not whether the generated answer is faithful to them. See [docs/jud
 | dev | 100 | 0.57 | 0.40 | 31% | 32% | 37% | 33% |
 | **held-out** | 50 | **0.56** | **0.42** | **30%** | **34%** | **36%** | **34%** |
 
+### HyDE, the agent and the self-check (dev, known filing)
+
+| Setup | Correct | Incorrect | Not found |
+| --- | --- | --- | --- |
+| Dense baseline | 31% | 32% | 37% |
+| **HyDE** | **45%** | 35% | 20% |
+| HyDE + self-check | 43% | 24% | 33% |
+| Agent, own search queries (with self-check) | 36% | 33% | 31% |
+| Agent, HyDE search (with self-check) | 37% | 44% | 19% |
+
+The self-check is a second LLM call that compares an answer with the pages it cites; a failed check becomes "not
+found". The agent (`src/sec_rag_analyst/agent.py`) gets one retry first. The final setup is HyDE without the agent.
+
 ### Corpus-wide search (84 filings, filing not given)
 
 | Split | Setup | Hit@5 | MRR | Right filing in top 5 | Correct | Incorrect | Not found |
@@ -83,7 +104,7 @@ dev failures, which partly explains the larger held-out gap to the in-filing cei
 
 All rows: dev split, top 5, retrieval only unless noted; one change at a time against the baseline. Differences of
 a few points on 100 questions are within noise: the baseline's own 95% interval is 0.47 to 0.67, and only
-BM25 alone, table-aware chunking v1 and the company + year filter differ from their baselines by more than chance
+BM25 alone, HyDE, table-aware chunking v1 and the company + year filter differ from their baselines by more than chance
 (paired sign test, `scripts/significance.py`). Full entries, commands and per-question gains/losses are in
 [docs/experiment-log.md](docs/experiment-log.md).
 
@@ -94,7 +115,7 @@ BM25 alone, table-aware chunking v1 and the company + year filter differ from th
 | Hybrid RRF | dense + BM25, 1:1 | 0.53 | 0.44 | 0.37 | no gain; 3:1 reaches 0.55 at top 5, ahead only at top 10-20 |
 | BM25, better tokenizer | Porter stemming, numbers kept whole | 0.42 | 0.34 | 0.28 | +10 points over the first BM25, still well below dense; now the default BM25 tokenizer |
 | Hybrid RRF, better BM25 | dense + stemmed BM25, 1:1 | 0.58 | 0.48 | 0.42 | a tie with dense (gained 13, lost 12), not a loss |
-| **HyDE** | 8 qwen3:8b passages + question, averaged (paper setup) | **0.82** | **0.74** | **0.59** | gained 31, lost 6 (p < 0.001); 1 passage + question: 0.74; dev only, held-out pending |
+| **HyDE** | 8 qwen3:8b passages + question, averaged (paper setup) | **0.82** | **0.74** | **0.59** | gained 31, lost 6 (p < 0.001); 1 passage + question: 0.74. **Held-out: 0.60 vs 0.56 for dense** (gained 9, lost 7; p = 0.80) |
 | Cross-encoder rerank | dense top 30, bge-reranker-base | 0.51 | 0.45 | 0.27 | worse: gained 8, lost 14 questions |
 | Newer reranker | dense top 30, bge-reranker-v2-m3 (2024) | 0.64 | 0.57 | 0.43 | +7 over dense, where the 2023 model lost 6 (gained 12, lost 5; p = 0.14, within noise) |
 | HyDE + newer reranker | HyDE top 30, bge-reranker-v2-m3 | 0.69 | 0.64 | 0.46 | worse than HyDE alone (gained 5, lost 18; p = 0.01): the reranker reads the raw question again |

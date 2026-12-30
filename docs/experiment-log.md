@@ -572,3 +572,91 @@ Full recall / MRR: dense + v2-m3 0.57 / 0.43; HyDE + v2-m3 0.64 / 0.46; HyDE alo
 
 **Decision:** no reranker in the pipeline. Retrieval config going forward: HyDE (8 passages + question). The held-out
 confirmation of HyDE is still pending.
+
+## 2026-12-30 · HyDE on held-out: the dev gain mostly does not carry over
+
+**Run:** `scripts/hyde_eval.py held_out` -> `runs/hyde-held_out.jsonl` (50 questions, run once, same setup as dev).
+
+| Variant | Hit@5 | Full recall | MRR | vs dense: gained / lost | p |
+| --- | --- | --- | --- | --- | --- |
+| Dense baseline | 0.56 | | 0.42 | | |
+| **8 passages + question (main)** | **0.60** | **0.54** | **0.46** | 9 / 7 | 0.80 |
+| 8 passages only | 0.60 | 0.54 | 0.45 | 10 / 8 | 0.82 |
+| 4 passages + question | 0.62 | 0.54 | 0.48 | 9 / 6 | 0.61 |
+| 1 passage + question | 0.68 | 0.58 | 0.51 | 6 / 0 | 0.03 |
+| 1 passage only | 0.58 | 0.54 | 0.40 | 8 / 7 | 1.00 |
+
+**Reading:**
+- The main config gains 4 points on held-out against 25 on dev. The held-out gain is within noise, so 0.82 must not
+  be quoted without 0.60 next to it. Why the splits differ has not been investigated.
+- The 1-passage variant scores highest here, but picking it for that reason would be tuning on the test set (and it
+  is one of five comparisons, uncorrected). The config stays as chosen on dev.
+
+## 2026-12-30 · HyDE answers, and the LangGraph agent, on dev
+
+**Setup:** all on dev, inside the known filing, qwen3:8b, same frozen LLM judge. The agent is the hand-built loop in
+`src/sec_rag_analyst/agent.py`: tools `search_filing`, `read_page` and `calculate`, at most 6 tool rounds, then a
+self-check with one retry; a second failed check gives "not found". Two search modes: the agent's own query, or HyDE
+(8 passages) on that query. "No self-check" is the agent's first answer from the same run.
+
+| Setup | Hit rate* | Correct | Incorrect | Not found | Run |
+| --- | --- | --- | --- | --- | --- |
+| Dense pipeline (baseline) | 0.57 | 31% | 32% | 37% | `20261117-125715-dev` |
+| **HyDE pipeline** | **0.82** | **45%** | 35% | 20% | `20261230-030033-dev-hyde` |
+| Agent, own queries | 0.50 | 36% | 33% | 31% | `20261230-034149-dev-agent-rewrite` |
+| Agent, own queries, no self-check | 0.50 | 38% | 53% | 9% | `...-rewrite-draft` |
+| Agent, HyDE search | 0.65 | 37% | 44% | 19% | `20261230-054721-dev-agent-hyde` |
+| Agent, HyDE search, no self-check | 0.65 | 41% | 55% | 4% | `...-hyde-draft` |
+
+*Pipelines: gold page in the top 5. Agents: gold page among all the pages the agent saw, which can be more than 5.
+
+Paired comparisons on "correct" (sign test):
+
+| Comparison | Gained / lost | p |
+| --- | --- | --- |
+| Dense -> HyDE pipeline | 20 / 6 | 0.009 |
+| HyDE pipeline -> agent, own queries | 9 / 18 | 0.12 |
+| HyDE pipeline -> agent, HyDE search | 12 / 20 | 0.22 |
+| Agent, own queries -> agent, HyDE search | 10 / 9 | 1.00 |
+
+**Reading:**
+- HyDE improves dev answers as well as dev retrieval. Held-out answers have not been measured.
+- The agent does not beat the simpler HyDE pipeline. The gap is within noise, but no result favours the agent.
+- HyDE inside the agent finds the gold page less often than in the pipeline (0.65 vs 0.82). A likely reason, not
+  tested: it expands the agent's short query instead of the full question.
+- The self-check trades answers for caution. Own queries: 21 wrong answers became "not found", 2 correct ones were
+  lost. HyDE search: 12 and 4. It does not raise accuracy.
+- The agent rarely used its other tools: with HyDE search, 203 searches, 14 calculations and 7 page reads over 100
+  questions (own queries: 206, 12 and 2).
+- Median time per question: 28 s with its own queries, 157 s with HyDE search.
+
+**Decision:** the final setup is the HyDE pipeline without the agent. The agent stays in the repository as a measured
+experiment.
+
+## 2026-12-30 · Self-check on the HyDE pipeline
+
+**Setup:** `scripts/self_check_run.py` on the saved answers of `20261230-030033-dev-hyde`. Same check as the agent
+(`agent.check_answer`: a second qwen3:8b call compares the answer with the pages it cites), no retry; a failed check
+becomes "not found". Unchanged answers keep their verdict and replaced ones are "not found" by rule, so the check is
+the only difference. Output: `runs/20261230-030033-dev-hyde-selfcheck.judged.jsonl`.
+
+| HyDE pipeline, dev | Correct | Incorrect | Not found | Correct among answered |
+| --- | --- | --- | --- | --- |
+| No self-check | 45% | 35% | 20% | 45 / 80 (56%) |
+| **With self-check** | 43% | **24%** | 33% | 43 / 67 (64%) |
+
+11 answers graded wrong and 2 graded correct became "not found". All replies were readable JSON.
+
+**The 13 changed answers, read one by one:**
+- 06247 was already an abstention that the judge had graded "incorrect", so 10 real wrong answers were caught.
+- 00302 (Pfizer PP&E, graded correct) had the right "yes" for a wrong reason: it used total costs. A fair rejection.
+- 01858 (3M dividends, graded correct) was a checker mistake: the "65th consecutive year" is on the cited page.
+- 01981 (American Express retention) was also a checker mistake: the statement is on the cited page. The gold answer
+  is "Yes" and so was the model's, so the judge's "incorrect" looks wrong too.
+
+**Judge limitation:** long answers that end in a bare "not found" can be graded "incorrect". It also affects the
+entry above: 4 of the 21 wrong answers the self-check removed from the own-queries agent (00216, 00669, 02119, 00606)
+were such cases, so 17 is the fairer count. The judge stays frozen so that all runs remain comparable.
+
+**Reading:** the check does not raise accuracy, but removes far more wrong answers than right ones, for one extra LLM
+call per answer. Dev only.

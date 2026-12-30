@@ -6,7 +6,7 @@ import pytest
 from langchain_core.messages import AIMessage
 
 from sec_rag_analyst import agent as agent_module
-from sec_rag_analyst.agent import FilingTools, build_agent, calculate, cited_pages, parse_verdict
+from sec_rag_analyst.agent import FilingTools, build_agent, calculate, check_answer, cited_pages, parse_verdict
 
 # ---------- calculate ----------
 
@@ -192,3 +192,12 @@ def test_checker_sees_every_excerpt_of_a_cited_page(filing):
     prompt = checker.seen[0][0].content
     assert "long excerpt about liquidity" in prompt
     assert "Capex was 1,577." in prompt
+
+
+def test_check_answer_shows_only_the_cited_pages():
+    chat = ScriptedChat([AIMessage('{"supported": false, "reason": "wrong year"}')])
+    evidence = [{"page_number": 60, "text": "Capex 1,577"}, {"page_number": 61, "text": "Unrelated"}]
+    verdict = check_answer("What is capex?", "$1,373 million (page 60)", evidence, chat)
+    assert verdict == {"supported": False, "reason": "wrong year"}
+    prompt = str(chat.seen[0][0].content)
+    assert "Capex 1,577" in prompt and "Unrelated" not in prompt

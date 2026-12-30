@@ -210,6 +210,24 @@ def cited_pages(answer: str) -> set[int]:
     return numbers
 
 
+def check_answer(question: str, answer: str, evidence: list[dict], chat) -> dict:
+    """Ask the LLM whether the cited pages support the answer. Returns {"supported": bool, "reason": str}.
+
+    evidence: every excerpt the answering model saw ({"page_number", "text"}); the checker gets those of cited pages.
+    """
+    cited = cited_pages(answer)
+    seen = {}  # cited page number -> every different text the model saw for it
+    for item in evidence:
+        texts = seen.setdefault(item["page_number"], []) if item["page_number"] in cited else None
+        if texts is not None and squeeze(item["text"]) not in texts:
+            texts.append(squeeze(item["text"]))
+    if not seen:
+        return {"supported": False, "reason": "the answer cites no page that the tools returned"}
+    pages = "\n\n".join(f"[page {n}] {' ... '.join(texts)}" for n, texts in sorted(seen.items()))
+    reply = chat.invoke([HumanMessage(CHECK_PROMPT.format(question=question, answer=answer, pages=pages))])
+    return parse_verdict(str(reply.content))
+
+
 def build_agent(question: str, filing: str, tools: FilingTools, chat_with_tools, chat):
     """Build and compile the graph for one question.
 
@@ -238,18 +256,7 @@ def build_agent(question: str, filing: str, tools: FilingTools, chat_with_tools,
         update = {"draft_answer": state["draft_answer"] if state["draft_answer"] is not None else answer}
         if is_not_found(answer):  # nothing to check
             return {**update, "final_answer": "not found", "check": {"supported": True, "reason": "abstained"}}
-        cited = cited_pages(answer)
-        seen = {}  # cited page number -> every different text the tools returned for it
-        for item in state["evidence"]:
-            texts = seen.setdefault(item["page_number"], []) if item["page_number"] in cited else None
-            if texts is not None and squeeze(item["text"]) not in texts:
-                texts.append(squeeze(item["text"]))
-        if not seen:
-            verdict = {"supported": False, "reason": "the answer cites no page that the tools returned"}
-        else:
-            pages = "\n\n".join(f"[page {n}] {' ... '.join(texts)}" for n, texts in sorted(seen.items()))
-            reply = chat.invoke([HumanMessage(CHECK_PROMPT.format(question=question, answer=answer, pages=pages))])
-            verdict = parse_verdict(str(reply.content))
+        verdict = check_answer(question, answer, state["evidence"], chat)
         if verdict["supported"]:
             return {**update, "final_answer": answer, "check": verdict}
         if state["check_retries"] < MAX_CHECK_RETRIES:  # send the agent back with the reason
