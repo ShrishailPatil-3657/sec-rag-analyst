@@ -13,8 +13,7 @@ import time
 from collections import Counter
 from pathlib import Path
 
-from sec_rag_analyst.agent import NUM_CTX, check_answer, make_chats
-from sec_rag_analyst.judge import is_not_found
+from sec_rag_analyst.agent import NUM_CTX, checked_answer, make_chats
 
 if len(sys.argv) != 2 or not sys.argv[1].endswith(".judged.jsonl"):
     sys.exit(__doc__)
@@ -32,14 +31,10 @@ with out.open("a") as f:
         if row["id"] in done:
             continue
         start = time.time()
-        new = {**row, "draft_answer": row["answer"]}
-        if is_not_found(row["answer"]):
-            new["check"] = {"supported": True, "reason": "abstained"}
-        else:
-            new["check"] = check_answer(row["question"], row["answer"], row["chunks"], chat)
-            if not new["check"]["supported"]:
-                new["answer"] = "not found"
-                new["judge"] = {**row["judge"], "verdict": "not_found"}
+        answer, check = checked_answer(row["question"], row["answer"], row["chunks"], chat)
+        new = {**row, "draft_answer": row["answer"], "answer": answer, "check": check}
+        if not check["supported"]:
+            new["judge"] = {**row["judge"], "verdict": "not_found"}
         f.write(json.dumps(new) + "\n")
         f.flush()
         print(

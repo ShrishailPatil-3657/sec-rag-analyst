@@ -77,13 +77,14 @@ sufficiency, not whether the generated answer is faithful to them. See [docs/jud
 | Setup | Correct | Incorrect | Not found |
 | --- | --- | --- | --- |
 | Dense baseline | 31% | 32% | 37% |
-| **HyDE** | **45%** | 35% | 20% |
-| HyDE + self-check | 43% | 24% | 33% |
+| HyDE | **45%** | 35% | 20% |
+| **HyDE + self-check (final setup)** | 43% | **24%** | 33% |
 | Agent, own search queries (with self-check) | 36% | 33% | 31% |
 | Agent, HyDE search (with self-check) | 37% | 44% | 19% |
 
 The self-check is a second LLM call that compares an answer with the pages it cites; a failed check becomes "not
-found". The agent (`src/sec_rag_analyst/agent.py`) gets one retry first. The final setup is HyDE without the agent.
+found". The agent (`src/sec_rag_analyst/agent.py`) gets one retry first. The final setup is
+HyDE with the self-check and without the agent (`run_eval.py <split> --retriever hyde --self-check`).
 
 ### Corpus-wide search (84 filings, filing not given)
 

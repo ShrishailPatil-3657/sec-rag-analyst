@@ -228,6 +228,14 @@ def check_answer(question: str, answer: str, evidence: list[dict], chat) -> dict
     return parse_verdict(str(reply.content))
 
 
+def checked_answer(question: str, answer: str, evidence: list[dict], chat) -> tuple[str, dict]:
+    """The self-check for a pipeline without a loop: (the answer, or "not found" if its check failed; the check)."""
+    if is_not_found(answer):  # nothing to check
+        return answer, {"supported": True, "reason": "abstained"}
+    check = check_answer(question, answer, evidence, chat)
+    return (answer if check["supported"] else "not found"), check
+
+
 def build_agent(question: str, filing: str, tools: FilingTools, chat_with_tools, chat):
     """Build and compile the graph for one question.
 

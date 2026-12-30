@@ -6,7 +6,15 @@ import pytest
 from langchain_core.messages import AIMessage
 
 from sec_rag_analyst import agent as agent_module
-from sec_rag_analyst.agent import FilingTools, build_agent, calculate, check_answer, cited_pages, parse_verdict
+from sec_rag_analyst.agent import (
+    FilingTools,
+    build_agent,
+    calculate,
+    check_answer,
+    checked_answer,
+    cited_pages,
+    parse_verdict,
+)
 
 # ---------- calculate ----------
 
@@ -201,3 +209,14 @@ def test_check_answer_shows_only_the_cited_pages():
     assert verdict == {"supported": False, "reason": "wrong year"}
     prompt = str(chat.seen[0][0].content)
     assert "Capex 1,577" in prompt and "Unrelated" not in prompt
+
+
+def test_checked_answer_replaces_only_answers_that_fail():
+    evidence = [{"page_number": 60, "text": "Capex 1,577"}]
+    good = ScriptedChat([AIMessage('{"supported": true, "reason": "ok"}')])
+    assert checked_answer("Capex?", "1,577 (page 60)", evidence, good)[0] == "1,577 (page 60)"
+    bad = ScriptedChat([AIMessage('{"supported": false, "reason": "wrong"}')])
+    answer, check = checked_answer("Capex?", "1,373 (page 60)", evidence, bad)
+    assert answer == "not found" and check["reason"] == "wrong"
+    silent = ScriptedChat([])  # an abstention is not sent to the checker
+    assert checked_answer("Capex?", "not found", evidence, silent)[0] == "not found"

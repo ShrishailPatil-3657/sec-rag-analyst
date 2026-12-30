@@ -1,6 +1,6 @@
 """Run a question set through the pipeline and save one line per question.
 
-usage: uv run python scripts/run_eval.py quick [--no-llm] [--retriever dense|bm25|hybrid|hyde] [--weights 2,1] [--rerank DEPTH] [--merge] [--corpus [--label-filings]] [--resume RUN_FILE]
+usage: uv run python scripts/run_eval.py quick [--no-llm] [--retriever dense|bm25|hybrid|hyde] [--weights 2,1] [--rerank DEPTH] [--merge] [--corpus [--label-filings]] [--self-check] [--resume RUN_FILE]
 --retriever picks the search method (default dense, the baseline). hyde uses 8 passages + the question
   (hyde.py), read from data/processed/hyde/passages-<split>.jsonl; missing ones are written and added there.
 --weights DENSE,BM25 sets the hybrid fusion weights (default 1,1).
@@ -10,6 +10,8 @@ usage: uv run python scripts/run_eval.py quick [--no-llm] [--retriever dense|bm2
   the question's own filing. Dense only. A chunk counts for retrieval only if it is from the question's filing.
 --label-filings (with --corpus) labels each excerpt in the prompt with its filing, e.g.
   [3M 10-K, fiscal 2022, page 42], and tells the model the excerpts may come from several filings (option B).
+--self-check compares each answer with the pages it cites (a second LLM call); if that fails, the answer becomes
+  "not found". The first answer is kept as draft_answer. Final setup: --retriever hyde --self-check.
 --no-llm scores retrieval only (fast); without it each question also gets a local-model answer.
 --resume continues an interrupted run: questions already in RUN_FILE are skipped, new rows are appended.
 """
@@ -20,6 +22,7 @@ import sys
 import time
 from pathlib import Path
 
+from sec_rag_analyst.agent import checked_answer, make_chats
 from sec_rag_analyst.corpus import load_corpus, load_filings, pick_filings, search_corpus
 from sec_rag_analyst.generation import MODEL, ask_ollama, build_prompt, filing_label
 from sec_rag_analyst.hybrid import TOKENIZER, build_bm25, retrieve
@@ -37,6 +40,7 @@ use_llm = "--no-llm" not in sys.argv
 merge = "--merge" in sys.argv
 corpus = "--corpus" in sys.argv
 label_filings = "--label-filings" in sys.argv
+self_check = "--self-check" in sys.argv
 retriever = sys.argv[sys.argv.index("--retriever") + 1] if "--retriever" in sys.argv else "dense"
 weights = [float(w) for w in sys.argv[sys.argv.index("--weights") + 1].split(",")] if "--weights" in sys.argv else None
 resume_path = Path(sys.argv[sys.argv.index("--resume") + 1]) if "--resume" in sys.argv else None
@@ -56,6 +60,8 @@ if retriever == "hyde" and rerank_depth:
     sys.exit("--rerank does not work with --retriever hyde")
 if label_filings and not corpus:
     sys.exit("--label-filings needs --corpus")
+if self_check and not use_llm:
+    sys.exit("--self-check needs answers (remove --no-llm)")
 labels = {f["doc_name"]: filing_label(f) for f in filings} if label_filings else None
 
 if resume_path:
@@ -74,6 +80,7 @@ else:
         + ("-merge" if merge else "")
         + ("-corpus" if corpus else "")
         + ("-labels" if label_filings else "")
+        + ("-selfcheck" if self_check else "")
     )
     out_path = Path("data/processed/runs") / f"{run_id}.jsonl"
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -87,6 +94,7 @@ else:
         "rerank_merge": merge,
         "corpus": "company_year filter, 84 filings" if corpus else None,
         "label_filings": label_filings,
+        "self_check": self_check,
         "reranker": RERANKER_NAME if rerank_depth else None,
         "bm25_tokenizer": TOKENIZER,
         "chunk_size": CHUNK_SIZE,
@@ -144,6 +152,7 @@ def retrieve_in_filing(q: dict) -> list[dict]:
     return retrieve(retriever, q["question"], chunks, vectors, bm25_cache[q["doc_name"]], top_k=TOP_K, weights=weights)
 
 
+chat = make_chats()[1] if self_check else None
 todo = [qid for qid in split[split_name] if qid not in done_ids]
 with out_path.open("a") as f:  # append, so rows already saved are never lost
     for n, qid in enumerate(todo, start=1):
@@ -158,6 +167,11 @@ with out_path.open("a") as f:  # append, so rows already saved are never lost
         scores = retrieval_scores(gold_pages(q), pages, k=TOP_K)
         all_scores.append(scores)
         answer = ask_ollama(build_prompt(q["question"], hits, labels)) if use_llm else None
+        checked = {}
+        if self_check:
+            final, check = checked_answer(q["question"], answer, hits, chat)
+            checked = {"draft_answer": answer, "check": check}
+            answer = final
         f.write(
             json.dumps(
                 {
@@ -171,6 +185,7 @@ with out_path.open("a") as f:  # append, so rows already saved are never lost
                     "chunks": [{"page_number": h["page_number"], "text": h["text"]} for h in hits],
                     "scores": scores,
                     "answer": answer,
+                    **checked,
                 }
             )
             + "\n"

@@ -660,3 +660,6 @@ were such cases, so 17 is the fairer count. The judge stays frozen so that all r
 
 **Reading:** the check does not raise accuracy, but removes far more wrong answers than right ones, for one extra LLM
 call per answer. Dev only.
+
+**Decision:** the self-check is part of the final setup: `run_eval.py <split> --retriever hyde --self-check`. The
+option was checked on 4 dev questions (2 that pass, 2 that fail): drafts, checks and final answers match this run.
