@@ -239,15 +239,15 @@ def build_agent(question: str, filing: str, tools: FilingTools, chat_with_tools,
         if is_not_found(answer):  # nothing to check
             return {**update, "final_answer": "not found", "check": {"supported": True, "reason": "abstained"}}
         cited = cited_pages(answer)
-        seen = {}  # cited page number -> the longest text the tools returned for it
+        seen = {}  # cited page number -> every different text the tools returned for it
         for item in state["evidence"]:
-            number = item["page_number"]
-            if number in cited and len(item["text"]) > len(seen.get(number, "")):
-                seen[number] = item["text"]
+            texts = seen.setdefault(item["page_number"], []) if item["page_number"] in cited else None
+            if texts is not None and squeeze(item["text"]) not in texts:
+                texts.append(squeeze(item["text"]))
         if not seen:
             verdict = {"supported": False, "reason": "the answer cites no page that the tools returned"}
         else:
-            pages = "\n\n".join(f"[page {n}] {squeeze(t)[:PAGE_CHARS]}" for n, t in sorted(seen.items()))
+            pages = "\n\n".join(f"[page {n}] {' ... '.join(texts)}" for n, texts in sorted(seen.items()))
             reply = chat.invoke([HumanMessage(CHECK_PROMPT.format(question=question, answer=answer, pages=pages))])
             verdict = parse_verdict(str(reply.content))
         if verdict["supported"]:

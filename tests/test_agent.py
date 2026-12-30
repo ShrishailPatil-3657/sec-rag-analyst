@@ -176,3 +176,19 @@ def test_tool_round_limit_forces_an_answer(filing, monkeypatch):
     assert state["tool_rounds"] == 2
     assert state["final_answer"] == "not found"
     assert "used all 2 tool rounds" in plain.seen[0][-1].content
+
+
+def test_checker_sees_every_excerpt_of_a_cited_page(filing):
+    # two excerpts of page 2: the shorter one holds the number (this once caused a correct answer to be rejected)
+    filing.chunks = [
+        {"page_index": 1, "page_number": 2, "text": "A long excerpt about liquidity without the number."},
+        {"page_index": 1, "page_number": 2, "text": "Capex was 1,577."},
+    ]
+    checker = ScriptedChat([AIMessage('{"supported": true, "reason": "ok"}')])
+    replies = [call("search_filing", {"query": "capex"}), AIMessage("Capex was 1,577 (page 2).")]
+    start = {"messages": [], "evidence": [], "tool_rounds": 0, "check_retries": 0}
+    start |= {"draft_answer": None, "final_answer": None, "check": None}
+    build_agent("q", "Test 10-K", filing, ScriptedChat(replies), checker).invoke(start)
+    prompt = checker.seen[0][0].content
+    assert "long excerpt about liquidity" in prompt
+    assert "Capex was 1,577." in prompt
